@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@open-athena/thrds':
-        specifier: github:Open-Athena/thrds#e880960
-        version: https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960
+        specifier: github:Open-Athena/thrds#e880960ad299c0b1c50c6f7d9c81ee0c85e61c42
+        version: https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960ad299c0b1c50c6f7d9c81ee0c85e61c42
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20260601.0
@@ -1012,8 +1012,8 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@open-athena/thrds@https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960':
-    resolution: {tarball: https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960}
+  '@open-athena/thrds@https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960ad299c0b1c50c6f7d9c81ee0c85e61c42':
+    resolution: {tarball: https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960ad299c0b1c50c6f7d9c81ee0c85e61c42}
     version: 0.2.0-dist.9073e29
     engines: {node: '>=18'}
 
@@ -2822,7 +2822,7 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@open-athena/thrds@https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960': {}
+  '@open-athena/thrds@https://codeload.github.com/Open-Athena/thrds/tar.gz/e880960ad299c0b1c50c6f7d9c81ee0c85e61c42': {}
 
   '@oxc-project/types@0.144.0': {}
 
