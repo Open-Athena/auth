@@ -213,6 +213,15 @@ runs:
       shell: bash
       run: git push origin ${{ inputs.dist_branch || 'dist' }} --force-with-lease
 
+    # Vendored-only: the workspace is now on the dist branch, which lacks this action's own `action.yml`; the runner
+    # re-reads it for the post steps (the inner `actions/checkout`'s cleanup), so put the source commit back.
+    - name: Restore source checkout
+      if: always()
+      shell: bash
+      env:
+        SOURCE_SHA: ${{ steps.prebuilt_info.outputs.source_sha || steps.info.outputs.source_sha }}
+      run: if [ -n "$SOURCE_SHA" ]; then git checkout -f --detach "$SOURCE_SHA"; fi
+
     - name: Output dist branch info
       shell: bash
       env:
