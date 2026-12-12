@@ -89,7 +89,7 @@ const PAGE_HEADERS = {
   csp: "default-src 'none'; script-src 'nonce-<n>'; style-src 'nonce-<n>'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   referrer: 'no-referrer',
 }
-const ENDPOINTS = { start: 'https://app.test/auth/email/start', code: 'https://app.test/auth/email/code' }
+const ENDPOINTS = { start: '/auth/email/start', code: '/auth/email/code' }
 const CODE_FORM = '<form id="code"><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" aria-label="6-digit code" required><button>Sign in</button></form>'
 const deadMain = (email: string, next = '/reports') => [
   '<h1>This sign-in link has expired or was already used</h1>',
@@ -307,6 +307,18 @@ describe("verifyLink — a link that can't sign in says why", () => {
     vi.setSystemTime(NOW + 901_000)
     const res = await linkPage(await verifyLinkReq(delivered(ALLOWED).token, { cookie }))
     expect([res.status, res.main, res.setCookies]).toEqual([200, deadMain(ALLOWED), []])
+  })
+
+  it('posts to the endpoints given, as paths when on this origin', async () => {
+    flow = emailCodeAuth({
+      gate: createGate({ store: memoryStore(), secret: SECRET, policy: domainPolicy(['openathena.ai'], ['read']) }),
+      store,
+      send: async () => ({ ok: true }),
+      from: 'Auth <noreply@app.test>',
+      linkFor,
+      endpoints: { start: '/api/email/begin', code: 'https://auth.app.test/code' },
+    })
+    expect((await linkPage(await verifyLinkReq('nope'))).cfg).toEqual({ next: '/reports', start: '/api/email/begin', code: 'https://auth.app.test/code' })
   })
 
   it('leads back to a safe next', async () => {

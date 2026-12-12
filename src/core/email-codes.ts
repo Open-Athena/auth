@@ -386,7 +386,12 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
 
   /** The pages a link shows when it doesn't sign in at once. */
   function linkPages(request: Request, next: string) {
-    const endpoint = (path: string | undefined, sibling: string) => new URL(path ?? sibling, request.url).href
+    // A path when it's on this origin, so the browser resolves it against the origin it sees (behind a proxy, as in
+    // `wrangler dev`, `request.url`'s can differ, and the page's `connect-src 'self'` would refuse it).
+    const endpoint = (path: string | undefined, sibling: string) => {
+      const u = new URL(path ?? sibling, request.url)
+      return u.origin === new URL(request.url).origin ? u.pathname + u.search : u.href
+    }
     const render = (title: string, body: string, cfg: LinkPageConfig) =>
       linkPage(title, body, { ...cfg, next, start: endpoint(endpoints.start, 'start'), code: endpoint(endpoints.code, 'code') })
     const app = esc(appName)
