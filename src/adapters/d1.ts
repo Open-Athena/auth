@@ -652,6 +652,7 @@ interface PendingAuthRow {
   consumed_at: number | null
   attempts: number
   ip_hash: string | null
+  binder_hash: string | null
 }
 
 const toPendingAuth = (r: PendingAuthRow): PendingAuth => ({
@@ -664,9 +665,10 @@ const toPendingAuth = (r: PendingAuthRow): PendingAuth => ({
   consumedAt: r.consumed_at,
   attempts: r.attempts,
   ipHash: r.ip_hash,
+  binderHash: r.binder_hash,
 })
 
-const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash`
+const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash`
 
 export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
   const byId = async (id: string): Promise<PendingAuth | null> => {
@@ -691,7 +693,7 @@ export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
       await db
         .prepare(
           `INSERT INTO pending_auth (${PENDING_COLS})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           row.id,
@@ -703,6 +705,7 @@ export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
           row.consumedAt,
           row.attempts,
           row.ipHash,
+          row.binderHash ?? null,
         )
         .run()
     },

@@ -20,7 +20,7 @@ export type AccessEventKind =
   | 'rotate'
   /** Staff fetched a kept link key (`gate.revealToken`). */
   | 'reveal'
-  /** A link-preview bot fetched a share link (`reason`: which one); nothing was redeemed. */
+  /** A link-preview bot or mail scanner fetched a share link or an email sign-in link (`reason`: which); nothing was redeemed or signed in. */
   | 'preview'
   /** A signed-in staff member opened a share link: their session was kept, nothing redeemed (`sessionSub`: who). */
   | 'staff-click'

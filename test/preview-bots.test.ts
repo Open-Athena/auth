@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { accessLogActivity, activityFeed } from '../src/activity/index.js'
 import { d1AuditQuery, d1AuditSink, d1GrantStore } from '../src/adapters/d1.js'
 import { d1ActivityStore } from '../src/adapters/d1-activity.js'
-import { previewBot } from '../src/core/bots.js'
+import { mailScanner, previewBot } from '../src/core/bots.js'
 import { createGate, type GateOptions } from '../src/core/gate.js'
 import { testDb, testDbRaw } from './d1-shim.js'
 
@@ -143,5 +143,30 @@ describe('a preview bot fetching a share link', () => {
     } finally {
       raw.close()
     }
+  })
+})
+
+describe('mailScanner', () => {
+  const req = (ua: string, asOrganization?: string) =>
+    Object.assign(new Request('https://app.test/auth/email/link', { headers: { 'User-Agent': ua } }), asOrganization ? { cf: { asOrganization } } : {})
+  const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36'
+  it.each([
+    ['Chrome at home', req(CHROME, 'Comcast Cable Communications, LLC'), null],
+    ["Chrome on a Microsoft cloud PC (Microsoft isn't listed)", req(CHROME, 'Microsoft Corporation'), null],
+    ['Chrome, off Cloudflare', req(CHROME), null],
+    ['IE 8 (Barracuda)', req('Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; WOW64; Trident/4.0)'), 'obsolete browser'],
+    ['IE 11', req('Mozilla/5.0 (Windows NT 10.0; Trident/7.0; rv:11.0) like Gecko'), 'obsolete browser'],
+    ['Chrome on Proofpoint', req(CHROME, 'Proofpoint, Inc.'), 'mail-security network'],
+    ['Chrome on Mimecast', req(CHROME, 'Mimecast Services Limited'), 'mail-security network'],
+    ['Slack unfurling', req('Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)'), 'Slack'],
+  ] as const)('%s → %s', (_label, request, expected) => {
+    expect(mailScanner(request)).toBe(expected)
+  })
+
+  it('takes its own network list', () => {
+    expect([
+      mailScanner(req(CHROME, 'Proofpoint, Inc.'), { networks: [/Acme Filter/i] }),
+      mailScanner(req(CHROME, 'Acme Filter Co'), { networks: [/Acme Filter/i] }),
+    ]).toEqual([null, 'mail-security network'])
   })
 })

@@ -5,11 +5,12 @@
  * its middle.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { AccessEvent } from '../src/core/audit.js'
 import { emailCodeAuth } from '../src/core/email-codes.js'
 import type { EmailMessage, SendResult } from '../src/core/email.js'
 import { createGate } from '../src/core/gate.js'
 import { domainPolicy } from '../src/core/policy.js'
-import { hashIp } from '../src/core/tokens.js'
+import { hashIp, hashToken } from '../src/core/tokens.js'
 import { memoryPendingAuthStore } from '../src/testing/index.js'
 import { memoryStore } from './memory-store.js'
 
@@ -21,6 +22,7 @@ const STRANGER = 'nope@example.com'
 const setCookies = (res: Response): string[] => (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie()
 
 let sent: EmailMessage[]
+let logged: AccessEvent[]
 let store: ReturnType<typeof memoryPendingAuthStore>
 let flow: ReturnType<typeof emailCodeAuth>
 
@@ -42,15 +44,81 @@ const verifyCodeReq = (id: string, code: string) =>
   flow.verifyCode({
     request: new Request('https://app.test/auth/email/code', { method: 'POST', body: JSON.stringify({ id, code }) }),
   })
-const verifyLinkReq = (token: string) =>
-  flow.verifyLink({ request: new Request(`https://app.test/auth/email/link?token=${token}&next=/reports`) })
+interface LinkReq {
+  method?: 'GET' | 'POST'
+  /** The `Cookie` header, e.g. the binder `start` set. */
+  cookie?: string
+  ua?: string
+  /** Cloudflare's `cf.asOrganization`. */
+  asOrg?: string
+  next?: string
+}
+const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0 Safari/537.36'
+/** The scanner that spent 380nwk's links: an IE 8 user-agent, from Barracuda's network. */
+const BARRACUDA_UA = 'Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; WOW64; Trident/4.0; SLCC2; .NET CLR 2.0.50727)'
+const BARRACUDA_ORG = 'Barracuda Networks, Inc.'
+const linkRequest = (token: string, { method = 'GET', cookie, ua = CHROME, asOrg, next = '/reports' }: LinkReq = {}) => {
+  const headers: Record<string, string> = { 'User-Agent': ua }
+  if (cookie) headers.Cookie = cookie
+  const req = new Request(`https://app.test/auth/email/link?token=${token}&next=${encodeURIComponent(next)}`, { method, headers })
+  return asOrg ? Object.assign(req, { cf: { asOrganization: asOrg } }) : req
+}
+const verifyLinkReq = (token: string, opts?: LinkReq) => flow.verifyLink({ request: linkRequest(token, opts) })
+/** The binder `start` set, as a `Cookie` header. */
+const binderOf = (res: Response): string => setCookies(res).find(c => c.startsWith('oa_auth_pending='))!.split(';')[0]!
+/** A page's content (`<main>`), its script's data, and the headers that matter. */
+async function linkPage(res: Response) {
+  const html = await res.text()
+  const csp = res.headers.get('content-security-policy')!
+  return {
+    status: res.status,
+    main: /<main>(.*)<\/main>/s.exec(html)![1],
+    cfg: JSON.parse(/const CFG = (.*);\n/.exec(html)![1]!) as unknown,
+    headers: {
+      type: res.headers.get('content-type'),
+      cache: res.headers.get('cache-control'),
+      csp: csp.replace(/nonce-[\w-]+/g, 'nonce-<n>'),
+      referrer: res.headers.get('referrer-policy'),
+    },
+    setCookies: setCookies(res),
+  }
+}
+const PAGE_HEADERS = {
+  type: 'text/html; charset=utf-8',
+  cache: 'no-store',
+  csp: "default-src 'none'; script-src 'nonce-<n>'; style-src 'nonce-<n>'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+  referrer: 'no-referrer',
+}
+const ENDPOINTS = { start: 'https://app.test/auth/email/start', code: 'https://app.test/auth/email/code' }
+const CODE_FORM = '<form id="code"><input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6-digit code" aria-label="6-digit code" required><button>Sign in</button></form>'
+const deadMain = (email: string, next = '/reports') => [
+  '<h1>This sign-in link has expired or was already used</h1>',
+  '<p>Each link works once, within 15 minutes.</p>',
+  `<form id="resend"><input type="email" name="email" value="${email}" placeholder="you@example.com" aria-label="Email" autocomplete="email" required><button>Email me a new link</button></form>`,
+  CODE_FORM.replace('<form id="code">', '<form id="code" hidden>'),
+  '<p id="msg" role="status"></p>',
+  `<p><a href="${next}">Back to this site</a></p>`,
+].join('')
+const NOT_HERE_MAIN = [
+  "<h1>This link can't sign in here</h1>",
+  '<p>Enter the 6-digit code from the same email instead.</p>',
+  CODE_FORM,
+  '<p id="msg" role="status"></p>',
+  '<p><a href="/reports">Back to this site</a></p>',
+].join('')
 const pollReq = (id: string) => flow.poll({ request: new Request(`https://app.test/auth/email/poll?id=${id}`) })
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(NOW)
   sent = []
-  const gate = createGate({ store: memoryStore(), secret: SECRET, policy: domainPolicy(['openathena.ai'], ['read']) })
+  logged = []
+  const gate = createGate({
+    store: memoryStore(),
+    secret: SECRET,
+    policy: domainPolicy(['openathena.ai'], ['read']),
+    audit: { log: async e => void logged.push(e) },
+  })
   store = memoryPendingAuthStore()
   flow = emailCodeAuth({
     gate,
@@ -140,29 +208,110 @@ describe('verifyCode — the cross-device rescue', () => {
   })
 })
 
-describe('verifyLink — `next`', () => {
-  it.each(['https://evil.test/', '//evil.test/', '/\\evil.test/', '/\t/evil.test/'])('refuses to leave the site for %j, even on an unknown token', async next => {
-    const res = await flow.verifyLink({ request: new Request(`https://app.test/auth/email/link?token=nope&next=${encodeURIComponent(next)}`) })
-    expect([res.status, res.headers.get('location')]).toEqual([302, '/'])
+describe('start — binds the browser that asked', () => {
+  it('sets the same short-lived binder cookie on every answer, allowed or not; the row keeps its hash', async () => {
+    const allowed = await startReq(ALLOWED)
+    const stranger = await startReq(STRANGER)
+    const shape = (res: Response) => setCookies(res).map(c => c.replace(/^oa_auth_pending=[\w-]+;/, 'oa_auth_pending=<binder>;'))
+    const cookie = 'oa_auth_pending=<binder>; HttpOnly; Secure; SameSite=Lax; Path=/auth/email/; Max-Age=900'
+    expect([shape(allowed), shape(stranger)]).toEqual([[cookie], [cookie]])
+    const binder = binderOf(allowed).slice('oa_auth_pending='.length)
+    expect([...store.rows.values()].map(r => r.binderHash)).toEqual([await hashToken(binder)])
   })
 })
 
-describe('verifyLink — the same-device happy path', () => {
-  it('signs in the clicking browser and redirects to next', async () => {
-    await startReq(ALLOWED)
+describe('verifyLink — opened in the browser that asked', () => {
+  it('signs in at once, clears the binder, and redirects to next', async () => {
+    const cookie = binderOf(await startReq(ALLOWED))
     const { token } = delivered(ALLOWED)
-    const res = await verifyLinkReq(token)
+    const res = await verifyLinkReq(token, { cookie })
     expect([res.status, res.headers.get('location')]).toEqual([302, '/reports'])
-    expect(setCookies(res).some(c => c.startsWith('oa_auth='))).toBe(true)
+    expect(setCookies(res).map(c => c.split('=')[0])).toEqual(['oa_auth', 'oa_auth_pending'])
+    expect(setCookies(res)[1]).toBe('oa_auth_pending=; HttpOnly; Secure; SameSite=Lax; Path=/auth/email/; Max-Age=0')
+    expect([...store.rows.values()].map(r => r.consumedAt)).toEqual([NOW / 1000])
   })
 
-  it('spends the link: a second click mints nothing', async () => {
+  it.each(['https://evil.test/', '//evil.test/', '/\\evil.test/', '/\t/evil.test/'])('never redirects off the site, for next %j', async next => {
+    const cookie = binderOf(await startReq(ALLOWED))
+    const res = await verifyLinkReq(delivered(ALLOWED).token, { cookie, next })
+    expect([res.status, res.headers.get('location')]).toEqual([302, '/'])
+  })
+
+  it("doesn't count another request's binder: a stale one gets the page", async () => {
+    const stale = binderOf(await startReq(ALLOWED))
+    sent = []
+    await startReq(ALLOWED)
+    const res = await linkPage(await verifyLinkReq(delivered(ALLOWED).token, { cookie: stale }))
+    expect([res.status, res.setCookies, [...store.rows.values()].map(r => r.consumedAt)]).toEqual([200, [], [null, null]])
+  })
+})
+
+describe('verifyLink — opened anywhere else', () => {
+  it('a GET spends nothing: a page that signs in from script, once shown', async () => {
     await startReq(ALLOWED)
     const { token } = delivered(ALLOWED)
-    await verifyLinkReq(token)
-    const second = await verifyLinkReq(token)
-    expect(second.status).toBe(302)
-    expect(setCookies(second).some(c => c.startsWith('oa_auth='))).toBe(false)
+    expect(await linkPage(await verifyLinkReq(token))).toEqual({
+      status: 200,
+      main: `<h1 id="h">Sign in to this site</h1><form id="f" method="post" action="/auth/email/link?token=${token}&amp;next=%2Freports"><button>Sign in</button></form>`,
+      cfg: { auto: true, next: '/reports', ...ENDPOINTS },
+      headers: PAGE_HEADERS,
+      setCookies: [],
+    })
+    expect([...store.rows.values()].map(r => r.consumedAt)).toEqual([null])
+  })
+
+  it("its POST signs in and spends the link; then it's a dead link", async () => {
+    await startReq(ALLOWED)
+    const { token } = delivered(ALLOWED)
+    const res = await verifyLinkReq(token, { method: 'POST' })
+    expect([res.status, res.headers.get('location'), setCookies(res).map(c => c.split('=')[0])]).toEqual([302, '/reports', ['oa_auth']])
+    expect([...store.rows.values()].map(r => r.consumedAt)).toEqual([NOW / 1000])
+    expect((await linkPage(await verifyLinkReq(token, { method: 'POST' }))).main).toBe(deadMain(ALLOWED))
+  })
+})
+
+describe('verifyLink — mail scanners never sign in', () => {
+  it.each([
+    ['GET', 'Barracuda (IE 8, its network)', BARRACUDA_UA, BARRACUDA_ORG, 'obsolete browser'],
+    ['POST', 'a mail-security network', CHROME, BARRACUDA_ORG, 'mail-security network'],
+    ['POST', 'an obsolete browser', BARRACUDA_UA, undefined, 'obsolete browser'],
+    ['POST', 'a preview agent', 'Mozilla/5.0 (compatible; Proofpoint URL Defense)', undefined, 'mail scanner'],
+  ] as const)('a %s from %s: the code page, nothing spent, logged as a preview', async (method, _label, ua, asOrg, reason) => {
+    const { id } = (await (await startReq(ALLOWED)).json()) as { id: string }
+    const { token, code } = delivered(ALLOWED)
+    expect(await linkPage(await verifyLinkReq(token, { method, ua, asOrg }))).toEqual({
+      status: 200,
+      main: NOT_HERE_MAIN,
+      cfg: { id, next: '/reports', ...ENDPOINTS },
+      headers: PAGE_HEADERS,
+      setCookies: [],
+    })
+    expect([...store.rows.values()].map(r => r.consumedAt)).toEqual([null])
+    expect(logged.map(({ event, sessionSub, reason, ua: loggedUa, asOrg: org }) => ({ event, sessionSub, reason, ua: loggedUa, asOrg: org }))).toEqual([
+      { event: 'preview', sessionSub: `e:${ALLOWED}`, reason, ua, asOrg: asOrg ?? null },
+    ])
+    // The person's code still works.
+    const res = await verifyCodeReq(id, code)
+    expect([res.status, await res.json()]).toEqual([200, { ok: true }])
+  })
+})
+
+describe("verifyLink — a link that can't sign in says why", () => {
+  it('unknown: the page, no session, an empty address', async () => {
+    const res = await linkPage(await verifyLinkReq('nope'))
+    expect([res.status, res.main, res.cfg, res.setCookies]).toEqual([200, deadMain(''), { next: '/reports', ...ENDPOINTS }, []])
+  })
+
+  it('expired: the page, with the address filled in', async () => {
+    const cookie = binderOf(await startReq(ALLOWED))
+    vi.setSystemTime(NOW + 901_000)
+    const res = await linkPage(await verifyLinkReq(delivered(ALLOWED).token, { cookie }))
+    expect([res.status, res.main, res.setCookies]).toEqual([200, deadMain(ALLOWED), []])
+  })
+
+  it('leads back to a safe next', async () => {
+    const res = await linkPage(await verifyLinkReq('nope', { next: '//evil.test/' }))
+    expect([res.main, res.cfg]).toEqual([deadMain('', '/'), { next: '/', ...ENDPOINTS }])
   })
 })
 
@@ -171,7 +320,7 @@ describe('poll', () => {
     const { id } = (await (await startReq(ALLOWED)).json()) as { id: string }
     expect((await (await pollReq(id)).json()) as unknown).toEqual({ status: 'pending' })
     const { token } = delivered(ALLOWED)
-    await verifyLinkReq(token)
+    await verifyLinkReq(token, { method: 'POST' })
     expect((await (await pollReq(id)).json()) as unknown).toEqual({ status: 'used' })
     expect((await (await pollReq('no-such-id')).json()) as unknown).toEqual({ status: 'expired' })
   })

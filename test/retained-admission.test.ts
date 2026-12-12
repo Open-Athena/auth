@@ -312,7 +312,7 @@ describe('retained HTTP pressure mapping before proof consumption', () => {
     const code = await flow.verifyCode({ request: request('/email/code', '', { id: 'email-proof', code: '123456' }) })
     expect([code.status, await code.json(), code.headers.get('set-cookie')]).toEqual([status, { ok: false, error }, null])
     expect(f.snapshot()).toEqual(before)
-    const link = await flow.verifyLink({ request: request('/email/link?token=email-token') })
+    const link = await flow.verifyLink({ request: request('/email/link?token=email-token', '', {}) })
     expect([link.status, await link.json(), link.headers.get('set-cookie')]).toEqual([status, { ok: false, error }, null])
     expect(f.snapshot()).toEqual(before)
   })

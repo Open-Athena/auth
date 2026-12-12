@@ -4,7 +4,8 @@
  *
  *   POST /auth/email/start   -> email a magic link + 6-digit code (constant reply)
  *   POST /auth/email/code    -> verify the code, mint the session in this tab
- *   GET  /auth/email/verify  -> magic-link landing: mint + 302 to `next`
+ *   GET  /auth/email/verify  -> magic-link landing: mint + 302 in the browser that asked, else a page that
+ *                               signs in (POST /auth/email/verify) once it's shown, so mail scanners spend nothing
  *   GET  /auth/email/poll    -> original tab polls for the link being clicked
  *
  * Mounted at `/auth/email/*`, outside `authRoutes`' `/api/auth/*` surface, so

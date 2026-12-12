@@ -1,6 +1,6 @@
 # Email sign-in links that survive mail scanners, still one tap
 
-Status: proposed (from 380nwk, 2026-12-11). Not started.
+Status: done (2026-12-11). Proposed from 380nwk the same day; [As built](#as-built) records where the implementation differs from the design below.
 
 ## Problem
 
@@ -32,6 +32,26 @@ Also:
 - **The code stays the fallback**, unchanged: a scanner never reaches `signIn`, so it can't spend the row.
 - Single use and the 15-minute TTL stay as they are. Retained mode (`commitEmail`) keeps its atomic consume-on-sign-in; the binder check happens before it.
 
+## As built
+
+All three layers, plus the explanatory page, are in `emailCodeAuth` (`src/core/email-codes.ts`) and `mailScanner` (`src/core/bots.ts`). Where it differs from the design above:
+
+- **Binder.** `start` sets `<gate.cookieName>_pending` (`HttpOnly`, `SameSite=Lax`, `Max-Age` = `ttlS`, `Path` = the link's directory, or `/` for a `__Host-` name) on *every* `sent` answer, admitted or not, so the cookie isn't an allowlist oracle. The row keeps `binderHash` (`pending_auth.binder_hash`, `migrations/0009_pending_auth_binder.sql`). A sign-in by link or code clears it. A second `start` replaces it, so an earlier mail's link opened in that browser gets the page (and still signs in from it).
+- **Logged as `preview`, not a new `link-preview` kind.** The existing event (`sessionSub` `e:<email>`, `reason` = which scanner, with the row's UA and network) already flows into the activity feed as a preview and stays out of grant stats (no `grantId`). New `gate.logPreview(req, email, bot)` writes it; the gate also exposes its `previewBots`.
+- **A known scanner gets the code page, not the auto-signing page.** A scanner that runs script would otherwise `POST`, be refused, get the page again, and loop. The code page ("This link can't sign in here", the code box for the pending row) is also the way out for a person misjudged as a scanner (an Internet Explorer user, someone at a listed vendor). `mailScanner`'s reasons are the preview agent's name, `obsolete browser` (`MSIE n` / `Trident/`), or `mail-security network`. The observed Barracuda request is `obsolete browser`.
+- **Networks** (`MAIL_SCANNER_NETWORKS`, `scannerNetworks` to replace): Barracuda, Proofpoint, Mimecast, IronPort, Trend Micro, Forcepoint. Matched as `/IronPort/i`, not all of Cisco, whose network carries its own staff.
+- **Dead link** (spent, expired, unknown, or a retained `email-proof-invalid`): "This sign-in link has expired or was already used", *Email me a new link* (prefilled when the row named an address), which posts to `start`, then shows the code box for the new row. No row is still pending in this case, so the code box appears only after a resend (and on the scanner page).
+- **Pages**: status `200`, `no-store`, `noindex`, `Referrer-Policy: no-referrer`, a nonce CSP (`default-src 'none'`, `connect-src`/`form-action 'self'`, `frame-ancestors 'none'`). They post to `start` and `code` beside the link, or `endpoints: { start, code }`. Mount `verify` for `POST` too (the reference mount and 380nwk's route by path, so they already do).
+
+Verified by:
+- **Unit tests** (`test/email-codes.test.ts`, `test/preview-bots.test.ts`), covering the cases below.
+- **Real Chrome:** a link requested outside the browser signed in by itself from the page.
+- **Headless Chromium** against a local harness, 14 checks:
+  - bound: redirects at once;
+  - `navigator.webdriver`: the button, nothing spent until clicked;
+  - a hidden tab: waits until shown, then signs in;
+  - dead link: says so, prefilled; the resend binds the browser and reveals the code box; a wrong code says so; the right one signs in.
+
 ## Tests
 
 - Scanner `GET` (the UA and `asOrganization` above): `200` HTML, row unconsumed, no `Set-Cookie` session, `link-preview` logged.
@@ -43,7 +63,7 @@ Also:
 
 ## Consumer follow-up (380nwk)
 
-Bump `@open-athena/auth` in 380nwk `www/`. Optionally revoke the two sessions minted to Barracuda (they're for the person's email; check whether the retained store can revoke one session without signing the person out elsewhere).
+Apply `migrations/0009_pending_auth_binder.sql` to 380nwk's D1 **before** deploying the bump (the D1 store reads `binder_hash`; without the column every email sign-in fails), then bump `@open-athena/auth` in 380nwk `www/`. Its `/api/auth/email/*` routing is by path, so `verify` already takes the page's `POST`. Optionally revoke the two sessions minted to Barracuda (they're for the person's email; check whether the retained store can revoke one session without signing the person out elsewhere).
 
 ## References
 

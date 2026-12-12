@@ -76,3 +76,41 @@ export function previewBot(ua: string | null | undefined, bots: readonly Preview
   if (!ua) return null
   return bots.find(b => b.pattern.test(ua))?.name ?? null
 }
+
+/**
+ * Mail-security networks (Cloudflare's `cf.asOrganization`, matched case-insensitively) whose requests are a gateway
+ * vetting a link, never a person opening it. Not Microsoft: its network also hosts people's cloud PCs.
+ */
+export const MAIL_SCANNER_NETWORKS: readonly RegExp[] = [
+  /Barracuda/i,
+  /Proofpoint/i,
+  /Mimecast/i,
+  /IronPort/i,
+  /Trend Micro/i,
+  /Forcepoint/i,
+]
+
+/** Internet Explorer, which no person uses anymore and which mail gateways still announce themselves as. */
+const OBSOLETE_BROWSER = /\bMSIE \d|\bTrident\//
+
+export interface MailScannerOptions {
+  /** Default `PREVIEW_BOTS`. */
+  previewBots?: readonly PreviewBot[]
+  /** Default `MAIL_SCANNER_NETWORKS`. */
+  networks?: readonly RegExp[]
+}
+
+/**
+ * Whether this request is a mail scanner or link previewer fetching a one-time link, and which: the preview agent its
+ * user-agent names, `obsolete browser` (Internet Explorer), or `mail-security network` (its `cf.asOrganization`).
+ * Null for anything else, which is treated as a person.
+ */
+export function mailScanner(req: Request, { previewBots = PREVIEW_BOTS, networks = MAIL_SCANNER_NETWORKS }: MailScannerOptions = {}): string | null {
+  const ua = req.headers.get('User-Agent')
+  const bot = previewBot(ua, previewBots)
+  if (bot !== null) return bot
+  if (ua && OBSOLETE_BROWSER.test(ua)) return 'obsolete browser'
+  const org = (req as Request & { cf?: { asOrganization?: string } }).cf?.asOrganization
+  if (org && networks.some(n => n.test(org))) return 'mail-security network'
+  return null
+}

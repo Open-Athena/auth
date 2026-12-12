@@ -141,7 +141,7 @@ describe('retained email completion', () => {
     const { id, code, token } = await f.start()
     const responses = await Promise.all([
       f.flow.verifyCode({ request: f.request('', { id, code }) }),
-      f.flow.verifyLink({ request: new Request(`https://app.test/link?token=${token}`) }),
+      f.flow.verifyLink({ request: new Request(`https://app.test/link?token=${token}`, { method: 'POST' }) }),
     ])
     expect(responses.map(r => (r.headers as unknown as { getSetCookie(): string[] }).getSetCookie().length).sort()).toEqual([0, 1])
     expect((await f.pending.byId(id))!.consumedAt).toBe(NOW)
