@@ -365,6 +365,13 @@ export declare function createGate(opts: GateOptions): {
     presentedKey: (url: URL) => string | null;
     /** What a preview bot is shown for this link (`linkPreview`, or the host). */
     previewResponse: (req: Request, grant: Grant) => Promise<Response>;
+    /** The link-preview agents this gate recognizes (`previewBots`). */
+    previewBots: readonly PreviewBot[];
+    /**
+     * Log that a link previewer or mail scanner (`bot`: which) fetched a sign-in link for `email`, and nothing was
+     * signed in: a `preview` event, like a share link's.
+     */
+    logPreview(req: Request, email: string, bot: string, nowMs?: number): Promise<void>;
     /**
      * The whole `?key=` step for a page request: null without a key (or when it's refused: show your own "this link
      * isn't active"); otherwise the response to send (the redirect that drops the key and sets the session, the

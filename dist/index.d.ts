@@ -8,7 +8,7 @@ export { safeNext } from './core/next.js';
 export { MAX_PROFILE_NAME, SLACK_EMOJI, cleanName, normalizeSlackEmoji } from './core/profile.js';
 export type { AvatarSourceKind, Profile } from './core/profile.js';
 export type { AccessEvent, AccessEventKind, AuditSink, RequestMeta } from './core/audit.js';
-export { isBot, isVerifiedBot, looksAutomated, PREVIEW_BOTS, previewBot, type PreviewBot } from './core/bots.js';
+export { isBot, isVerifiedBot, looksAutomated, MAIL_SCANNER_NETWORKS, mailScanner, type MailScannerOptions, PREVIEW_BOTS, previewBot, type PreviewBot } from './core/bots.js';
 export { renderDecisionPage } from './core/decision-page.js';
 export type { DecisionPageOptions } from './core/decision-page.js';
 export { DEFAULT_DECISION_TTL_S, DEFAULT_REVERSAL_WINDOW_S, EMAIL_LINK_ACTOR, mayReverse, mintDecisionTokens, readDecisionToken, } from './core/decisions.js';

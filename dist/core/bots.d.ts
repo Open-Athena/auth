@@ -32,3 +32,20 @@ export declare const PREVIEW_BOTS: readonly PreviewBot[];
  * people or jobs, and redeem as before).
  */
 export declare function previewBot(ua: string | null | undefined, bots?: readonly PreviewBot[]): string | null;
+/**
+ * Mail-security networks (Cloudflare's `cf.asOrganization`, matched case-insensitively) whose requests are a gateway
+ * vetting a link, never a person opening it. Not Microsoft: its network also hosts people's cloud PCs.
+ */
+export declare const MAIL_SCANNER_NETWORKS: readonly RegExp[];
+export interface MailScannerOptions {
+    /** Default `PREVIEW_BOTS`. */
+    previewBots?: readonly PreviewBot[];
+    /** Default `MAIL_SCANNER_NETWORKS`. */
+    networks?: readonly RegExp[];
+}
+/**
+ * Whether this request is a mail scanner or link previewer fetching a one-time link, and which: the preview agent its
+ * user-agent names, `obsolete browser` (Internet Explorer), or `mail-security network` (its `cf.asOrganization`).
+ * Null for anything else, which is treated as a person.
+ */
+export declare function mailScanner(req: Request, { previewBots, networks }?: MailScannerOptions): string | null;
