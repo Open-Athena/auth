@@ -16,7 +16,9 @@
  * Both the token and the code are stored hashed (SHA-256, like a grant token),
  * the row is single-use and short-lived, and the code's guess count is capped.
  * Nothing here is persisted beyond the row — the session it ultimately mints is
- * an ordinary `gate.signIn`, so revocation, TTL and scopes are unchanged.
+ * an ordinary `gate.signIn`, so TTL and scopes are unchanged. Given the store as
+ * `emailSignIns`, the gate keeps the row as the session's: revoking it
+ * (`gate.revokeSignIn`) ends that session, as revoking a share link ends its.
  *
  * These are mountable handlers (`({ request }) => Response`), the same shape as
  * the OIDC adapter's `oidcStart`/`oidcCallback`, so a consumer wires them as
@@ -46,11 +48,14 @@ export interface PendingAuth {
   ipHash: string | null
   /** Hash of the binder cookie `start` gave the browser that asked: a link opened there signs in at once. */
   binderHash?: string | null
+  /** When the sign-in was revoked (`gate.revokeSignIn`, or signing out): its session ends, and an unused link is spent. */
+  revokedAt?: number | null
 }
 
 export interface EmailCodeOptions {
   gate: Gate
-  store: PendingAuthStore
+  /** The pending sign-ins. Default the gate's `emailSignIns`; one of them is required. */
+  store?: PendingAuthStore
   /** Delivery. Reuse an adapter (`resendEmail`) or any `SendEmail`. */
   send: SendEmail
   /** `Name <addr@domain>`; the domain must be one the provider has verified. */
@@ -119,7 +124,7 @@ const hashCode = (email: string, code: string): Promise<string> => hashToken(`${
 
 /** A live row, or null: covers absent, already-consumed, and expired identically. */
 function usable(row: PendingAuth | null, nowS: number): PendingAuth | null {
-  if (!row || row.consumedAt !== null || row.expiresAt <= nowS) return null
+  if (!row || row.consumedAt !== null || (row.revokedAt ?? null) !== null || row.expiresAt <= nowS) return null
   return row
 }
 
@@ -214,7 +219,6 @@ function linkPage(title: string, body: string, cfg: LinkPageConfig & { next: str
 export function emailCodeAuth(opts: EmailCodeOptions) {
   const {
     gate,
-    store,
     send,
     from,
     linkFor,
@@ -226,6 +230,12 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
     endpoints = {},
     nowMs = Date.now,
   } = opts
+  const store: PendingAuthStore =
+    opts.store ??
+    gate.emailSignIns ??
+    (() => {
+      throw new TypeError('emailCodeAuth: no `store`, and the gate has no `emailSignIns`')
+    })()
   const windowS = opts.rateLimit?.windowS ?? 900
   const maxPerEmail = opts.rateLimit?.maxPerEmail ?? 3
   const maxPerIp = opts.rateLimit?.maxPerIp ?? 10
@@ -363,9 +373,7 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
 
     let signedIn: Awaited<ReturnType<Gate['signIn']>>
     try {
-      signedIn = await gate.signIn(row.email, request, nowMs(), gate.retained
-        ? { pendingId: row.id, email: row.email, kind: 'link', hash: tokenHash }
-        : undefined)
+      signedIn = await gate.signIn(row.email, request, nowMs(), { pendingId: row.id, email: row.email, kind: 'link', hash: tokenHash })
     } catch (e) {
       // The browser holds as many logins as the gate retains: back to the app to make room.
       if (!(e instanceof RetainedLoginError)) throw e
@@ -452,9 +460,7 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
 
     let signedIn: Awaited<ReturnType<Gate['signIn']>>
     try {
-      signedIn = await gate.signIn(row.email, request, nowMs(), gate.retained
-        ? { pendingId: id, email: row.email, kind: 'code', hash: codeHash, maxAttempts }
-        : undefined)
+      signedIn = await gate.signIn(row.email, request, nowMs(), { pendingId: id, email: row.email, kind: 'code', hash: codeHash, maxAttempts })
     } catch (e) {
       if (!(e instanceof RetainedLoginError)) throw e
       if (e.code === 'email-proof-invalid') return invalid

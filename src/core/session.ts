@@ -7,7 +7,8 @@
  *
  * `sub` is `e:<email>` for an SSO identity or `g:<grant_id>` for a share link.
  * Grant-backed subs carry no authority of their own: every request re-joins the
- * grant row, so revocation is instant (see `authenticate`).
+ * grant row, so revocation is instant (see `authenticate`). An email sign-in's
+ * session can name its row the same way (`src`).
  */
 import { b64uDecodeBytes, b64uDecodeString, b64uEncode } from './base64.js'
 
@@ -29,6 +30,20 @@ export interface SessionClaims {
    */
   iat: number
   exp: number // epoch seconds
+  /**
+   * The email sign-in this session came from (its `pending_auth` id), when the gate keeps them (`emailSignIns`). Like
+   * a grant-backed `sub`, it's re-joined on every request, so revoking that sign-in ends the session. Absent on an SSO
+   * session, a share link's, and one minted before the field existed.
+   */
+  src?: string
+}
+
+/** The verified claims, as `verifySessionClaims` returns them: `iat` always present, `src` when the session has one. */
+export interface VerifiedClaims {
+  sub: string
+  iat: number
+  exp: number
+  src?: string
 }
 
 export const emailSub = (email: string): string => `e:${email}`
@@ -45,16 +60,22 @@ async function hmacKey(secret: string, usages: ('sign' | 'verify')[]): Promise<C
   return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, usages)
 }
 
-export async function signSession(sub: string, secret: string, nowMs: number, ttlS = DEFAULT_SESSION_TTL_S): Promise<string> {
+export async function signSession(
+  sub: string,
+  secret: string,
+  nowMs: number,
+  ttlS = DEFAULT_SESSION_TTL_S,
+  { src }: { src?: string } = {},
+): Promise<string> {
   const nowS = Math.floor(nowMs / 1000)
-  const claims: SessionClaims = { v: 1, sub, iat: nowS, exp: nowS + ttlS }
+  const claims: SessionClaims = { v: 1, sub, iat: nowS, exp: nowS + ttlS, ...(src === undefined ? {} : { src }) }
   const body = b64uEncode(enc.encode(JSON.stringify(claims)))
   const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret, ['sign']), enc.encode(body))
   return `${body}.${b64uEncode(sig)}`
 }
 
 /**
- * Returns the verified claims (`sub`, `iat`, `exp`), or null if the value is
+ * Returns the verified claims (`sub`, `iat`, `exp`, and `src` when present), or null if the value is
  * malformed, forged, or expired. `iat` defaults to `0` for cookies minted
  * before the field existed, so an epoch check treats an un-datable session as
  * the oldest possible. Most callers only want `sub` and use `verifySession`.
@@ -63,7 +84,7 @@ export async function verifySessionClaims(
   value: string,
   secret: string,
   nowMs: number,
-): Promise<{ sub: string; iat: number; exp: number } | null> {
+): Promise<VerifiedClaims | null> {
   const result = await inspectSessionClaims(value, secret, nowMs)
   return result.ok ? result.claims : null
 }
@@ -73,7 +94,7 @@ export async function inspectSessionClaims(
   value: string,
   secret: string,
   nowMs: number,
-): Promise<{ ok: true; claims: { sub: string; iat: number; exp: number } } | { ok: false; reason: 'expired' | 'invalid' }> {
+): Promise<{ ok: true; claims: VerifiedClaims } | { ok: false; reason: 'expired' | 'invalid' }> {
   const invalid = { ok: false, reason: 'invalid' } as const
   const i = value.indexOf('.')
   if (i < 0) return invalid
@@ -92,12 +113,13 @@ export async function inspectSessionClaims(
   } catch {
     return invalid
   }
-  const { v, sub, iat, exp } = (claims ?? {}) as Partial<SessionClaims>
+  const { v, sub, iat, exp, src } = (claims ?? {}) as Partial<SessionClaims>
   if (v !== 1 || typeof sub !== 'string' || typeof exp !== 'number' || !Number.isFinite(exp)) return invalid
+  if (src !== undefined && typeof src !== 'string') return invalid
   // `<=` so expiry is judged identically everywhere: grants (`expiresAt > nowS`),
   // id_tokens, and sessions all treat "exactly at exp" as expired.
   if (exp * 1000 <= nowMs) return { ok: false, reason: 'expired' }
-  return { ok: true, claims: { sub, iat: typeof iat === 'number' ? iat : 0, exp } }
+  return { ok: true, claims: { sub, iat: typeof iat === 'number' ? iat : 0, exp, ...(src === undefined ? {} : { src }) } }
 }
 
 /** Returns the `sub` claim, or null if the value is malformed, forged, or expired. */

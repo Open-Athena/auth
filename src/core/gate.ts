@@ -48,7 +48,7 @@ import {
   signSession,
   inspectSessionClaims,
 } from './session.js'
-import type { GrantListOpts, GrantStore, ProfileStore, RequestListOpts, RequestStore } from './store.js'
+import type { GrantListOpts, GrantStore, PendingAuthStore, ProfileStore, RequestListOpts, RequestStore } from './store.js'
 import {
   DEFAULT_DECISION_TTL_S,
   DEFAULT_REVERSAL_WINDOW_S,
@@ -187,6 +187,15 @@ export interface GateOptions {
    * `retained_*` tables (migrations 0003 and 0004). See `RetainedOptions`.
    */
   retained?: RetainedOptions
+  /**
+   * The email sign-ins (`d1PendingAuthStore`, the store `emailCodeAuth` uses, which then needn't be given it again). With
+   * it, an email sign-in works like a share link: the session its link or code mints names its row (`src`), and is
+   * re-joined to it on every request, so `revokeSignIn` (or the person signing out) ends that session, and only that
+   * one. A session naming a row is refused by a gate without this, or once the row is gone: keep rows at least as long
+   * as sessions last. Needs `migrations/0010_pending_auth_revoked.sql`. Retained mode doesn't use it yet: its logins
+   * don't name their sign-in.
+   */
+  emailSignIns?: PendingAuthStore
 }
 
 export type RedeemFailure = 'bad-token' | 'revoked' | 'disabled' | 'expired' | 'exhausted'
@@ -391,6 +400,7 @@ export function createGate(opts: GateOptions) {
     avatarMaxBytes = 256 * 1024,
     avatarFetchTimeoutMs = 5000,
     fetch: fetchImpl = globalThis.fetch,
+    emailSignIns,
   } = opts
   const tokenSecret = opts.tokenSecret ?? secret
   const keyParams: readonly string[] = typeof keyParam === 'string' ? [keyParam] : keyParam
@@ -557,7 +567,7 @@ export function createGate(opts: GateOptions) {
    */
   async function resolveClaims(
     req: Request,
-    claims: { sub: string; iat: number },
+    claims: { sub: string; iat: number; src?: string },
     nowS: number,
     { quiet }: { quiet: boolean },
   ): Promise<{ auth: Auth | null; reason: SessionLossReason | null }> {
@@ -566,6 +576,17 @@ export function createGate(opts: GateOptions) {
     if (!parsed || !parsed.value) return { auth: null, reason: 'invalid' }
 
     if (parsed.kind === 'email') {
+      // An email sign-in's session names its row, re-joined like a grant's: revoked (by an admin, or by signing out),
+      // gone, or another address's, and the session is over. A gate that can't look (no `emailSignIns`) refuses it,
+      // rather than honor a session that may have been revoked. The person is told only to sign in again.
+      if (claims.src !== undefined) {
+        const row = emailSignIns ? await emailSignIns.byId(claims.src) : null
+        const revoked = (row?.revokedAt ?? null) !== null
+        if (!row || row.email !== parsed.value || revoked) {
+          if (!quiet) await logWithRequest(req, { event: 'deny', sessionSub: sub, reason: revoked ? 'revoked' : 'invalid' }, nowS)
+          return { auth: null, reason: 'invalid' }
+        }
+      }
       const scopes = await policy(parsed.value)
       if (!scopes) {
         if (!quiet) await logWithRequest(req, { event: 'deny', sessionSub: sub, reason: 'not-allowed' }, nowS)
@@ -776,11 +797,15 @@ export function createGate(opts: GateOptions) {
       await logWithRequest(req, { event: 'deny', sessionSub: emailSub(email), reason: 'not-allowed' }, nowS)
       return null
     }
-    // Retained mode adds the login to this browser and selects it, keeping its others.
+    // Retained mode adds the login to this browser and selects it, keeping its others. Otherwise an email sign-in's
+    // session names its row, when the gate keeps them, so it can be revoked.
+    const src = emailSignIns && proof ? proof.pendingId : undefined
     const cookies = retained
       ? await retained.signIn(req, email, nowMs, proof)
-      : [cookieFor(req, await signSession(emailSub(email), secret, nowMs, sessionTtlS), sessionTtlS)]
-    await logWithRequest(req, { event: 'signin', sessionSub: emailSub(email) }, nowS, cookies)
+      : [cookieFor(req, await signSession(emailSub(email), secret, nowMs, sessionTtlS, { src }), sessionTtlS)]
+    // `reason`: how, and which sign-in (the id `revokeSignIn` takes).
+    const how = proof ? { reason: `${proof.kind}:${proof.pendingId}` } : {}
+    await logWithRequest(req, { event: 'signin', sessionSub: emailSub(email), ...how }, nowS, cookies)
     const auth: Auth = { kind: 'sso', email, admin: isAdmin(email), scopes, subject: await subjectFor(email) }
     return { auth, cookie: cookies[0]!, cookies }
   }
@@ -797,6 +822,12 @@ export function createGate(opts: GateOptions) {
    */
   async function signOutCookies(req: Request, auth: Auth | null = null, nowMs = Date.now()): Promise<string[]> {
     const cookies = retained ? await retained.signOut(req, nowMs) : [clearCookie({ name: cookieName, secure: isSecureRequest(req) })]
+    // Signing out of an email sign-in revokes it, so a copy of the cookie is as signed out as this browser.
+    if (!retained && emailSignIns) {
+      const value = readCookie(req, cookieName)
+      const inspected = value === null ? null : await inspectSessionClaims(value, secret, nowMs)
+      if (inspected?.ok && inspected.claims.src !== undefined) await emailSignIns.revoke(inspected.claims.src, sec(nowMs))
+    }
     await logWithRequest(
       req,
       { event: 'signout', sessionSub: auth?.kind === 'sso' ? emailSub(auth.email) : auth ? grantSub(auth.grant.id) : null },
@@ -1083,6 +1114,20 @@ export function createGate(opts: GateOptions) {
     const ok = await store.revoke(id, nowS)
     if (ok) await log({ ts: nowS, event: 'revoke', grantId: id })
     return ok
+  }
+
+  /**
+   * Revoke an email sign-in, as `revoke` does a share link: the session its link or code minted ends on its next
+   * request, and the link, if still unused, can't be used. `id` is the sign-in's (`pending_auth`) id, which the access
+   * log's `signin` event gives (`reason`: `link:<id>` or `code:<id>`). False if there's no such sign-in or it was
+   * already revoked. Needs `emailSignIns`.
+   */
+  async function revokeSignIn(id: string, nowMs = Date.now()): Promise<boolean> {
+    if (!emailSignIns) throw new Error('revokeSignIn: the gate has no `emailSignIns` store')
+    const nowS = sec(nowMs)
+    const row = await emailSignIns.revoke(id, nowS)
+    if (row) await log({ ts: nowS, event: 'revoke', sessionSub: emailSub(row.email), reason: `signin:${id}` })
+    return row !== null
   }
 
   /**
@@ -1469,6 +1514,9 @@ export function createGate(opts: GateOptions) {
     retained,
     mint,
     revoke,
+    revokeSignIn,
+    /** The email sign-ins (`emailSignIns`), or undefined when the gate doesn't keep them. */
+    emailSignIns,
     rotate,
     revealToken,
     keepToken,

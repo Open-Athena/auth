@@ -238,6 +238,13 @@ export function memoryPendingAuthStore(): MemoryPendingAuthStore {
       row.consumedAt = nowS
       return { ...row }
     },
+    async revoke(id, nowS) {
+      const row = rows.get(id)
+      if (!row || (row.revokedAt ?? null) !== null) return null
+      row.revokedAt = nowS
+      row.consumedAt ??= nowS
+      return { ...row }
+    },
     async bumpAttempts(id) {
       const row = rows.get(id)
       if (!row) return 0

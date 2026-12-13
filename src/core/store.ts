@@ -133,6 +133,12 @@ export interface PendingAuthStore {
    * clicked link and a typed code can't both mint a session.
    */
   consume(id: string, nowS: number): Promise<PendingAuth | null>
+  /**
+   * Stamp `revoked_at` (and `consumed_at`, if the link is still unused) iff the row isn't already revoked. Returns the
+   * row when this call revoked it; null when it's absent or was already revoked. A session minted from it ends on its
+   * next request (see `GateOptions.emailSignIns`).
+   */
+  revoke(id: string, nowS: number): Promise<PendingAuth | null>
   /** Increment the wrong-guess counter; returns the new count. */
   bumpAttempts(id: string): Promise<number>
   /** Rate-limit support: rows created for this address at or after `sinceS`. */

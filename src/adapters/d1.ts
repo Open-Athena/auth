@@ -653,6 +653,7 @@ interface PendingAuthRow {
   attempts: number
   ip_hash: string | null
   binder_hash: string | null
+  revoked_at: number | null
 }
 
 const toPendingAuth = (r: PendingAuthRow): PendingAuth => ({
@@ -666,9 +667,10 @@ const toPendingAuth = (r: PendingAuthRow): PendingAuth => ({
   attempts: r.attempts,
   ipHash: r.ip_hash,
   binderHash: r.binder_hash,
+  revokedAt: r.revoked_at,
 })
 
-const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash`
+const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash, revoked_at`
 
 export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
   const byId = async (id: string): Promise<PendingAuth | null> => {
@@ -693,7 +695,7 @@ export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
       await db
         .prepare(
           `INSERT INTO pending_auth (${PENDING_COLS})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           row.id,
@@ -706,6 +708,7 @@ export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
           row.attempts,
           row.ipHash,
           row.binderHash ?? null,
+          row.revokedAt ?? null,
         )
         .run()
     },
@@ -716,6 +719,14 @@ export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
       const res = await db
         .prepare(`UPDATE pending_auth SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL`)
         .bind(nowS, id)
+        .run()
+      return res.meta.changes === 1 ? byId(id) : null
+    },
+
+    async revoke(id, nowS) {
+      const res = await db
+        .prepare(`UPDATE pending_auth SET revoked_at = ?, consumed_at = COALESCE(consumed_at, ?) WHERE id = ? AND revoked_at IS NULL`)
+        .bind(nowS, nowS, id)
         .run()
       return res.meta.changes === 1 ? byId(id) : null
     },
