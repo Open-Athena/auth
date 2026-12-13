@@ -48,6 +48,9 @@ const gateFor = (env: Env) =>
     store: d1GrantStore(env.DB),
     audit: d1AuditSink(env.DB),
     secret: env.SESSION_SECRET,
+    // An email sign-in is then revocable like a share link (`gate.revokeSignIn`, `POST /api/auth/signins/:id/revoke`).
+    // Every gate that reads the session cookie needs it: one without refuses those sessions.
+    emailSignIns: d1PendingAuthStore(env.DB),
     // policy: allowlistPolicy(d1Allowlist(env.DB)), domainPolicy([...]), ...
   })
 
@@ -57,8 +60,8 @@ export const onRequest = async ({ request, env, waitUntil }: Ctx): Promise<Respo
   }
   const origin = new URL(request.url).origin
   const handlers = emailCodeAuth({
+    // The pending sign-ins: the gate's `emailSignIns`.
     gate: gateFor(env),
-    store: d1PendingAuthStore(env.DB),
     send: resendEmail({ apiKey: env.RESEND_API_KEY, from: env.MAIL_FROM }),
     from: env.MAIL_FROM,
     // The magic link lands on this same mount's `verify` route.
