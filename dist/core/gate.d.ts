@@ -7,7 +7,7 @@ import type { SessionLossReason } from './denial.js';
 import { type Profile } from './profile.js';
 import { type EmailPolicy } from './policy.js';
 import { type AccessRequest, type Notify, type RateLimit } from './requests.js';
-import type { GrantListOpts, GrantStore, ProfileStore, RequestListOpts, RequestStore } from './store.js';
+import type { GrantListOpts, GrantStore, PendingAuthStore, ProfileStore, RequestListOpts, RequestStore } from './store.js';
 import { type DecisionLinkOptions, type DecisionView } from './decisions.js';
 import { ALL_SCOPES, type Auth, type Grant, type GrantPatch, type NewGrant, type Subject } from './types.js';
 import { type RetainedOptions } from './retained.js';
@@ -133,6 +133,15 @@ export interface GateOptions {
      * `retained_*` tables (migrations 0003 and 0004). See `RetainedOptions`.
      */
     retained?: RetainedOptions;
+    /**
+     * The email sign-ins (`d1PendingAuthStore`, the store `emailCodeAuth` uses, which then needn't be given it again). With
+     * it, an email sign-in works like a share link: the session its link or code mints names its row (`src`), and is
+     * re-joined to it on every request, so `revokeSignIn` (or the person signing out) ends that session, and only that
+     * one. A session naming a row is refused by a gate without this, or once the row is gone: keep rows at least as long
+     * as sessions last. Needs `migrations/0010_pending_auth_revoked.sql`. Retained mode doesn't use it yet: its logins
+     * don't name their sign-in.
+     */
+    emailSignIns?: PendingAuthStore;
 }
 export type RedeemFailure = 'bad-token' | 'revoked' | 'disabled' | 'expired' | 'exhausted';
 export interface AuthenticationResult {
@@ -351,6 +360,9 @@ export declare function createGate(opts: GateOptions): {
     } | null;
     mint: (draft: NewGrant, nowMs?: number) => Promise<MintResult>;
     revoke: (id: string, nowMs?: number) => Promise<boolean>;
+    revokeSignIn: (id: string, nowMs?: number) => Promise<boolean>;
+    /** The email sign-ins (`emailSignIns`), or undefined when the gate doesn't keep them. */
+    emailSignIns: PendingAuthStore | undefined;
     rotate: (id: string, { endSessions, keepToken }?: {
         endSessions?: boolean;
         keepToken?: boolean;

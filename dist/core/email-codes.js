@@ -16,7 +16,9 @@
  * Both the token and the code are stored hashed (SHA-256, like a grant token),
  * the row is single-use and short-lived, and the code's guess count is capped.
  * Nothing here is persisted beyond the row — the session it ultimately mints is
- * an ordinary `gate.signIn`, so revocation, TTL and scopes are unchanged.
+ * an ordinary `gate.signIn`, so TTL and scopes are unchanged. Given the store as
+ * `emailSignIns`, the gate keeps the row as the session's: revoking it
+ * (`gate.revokeSignIn`) ends that session, as revoking a share link ends its.
  *
  * These are mountable handlers (`({ request }) => Response`), the same shape as
  * the OIDC adapter's `oidcStart`/`oidcCallback`, so a consumer wires them as
@@ -49,7 +51,7 @@ function sixDigitCode() {
 const hashCode = (email, code) => hashToken(`${email}:${code}`);
 /** A live row, or null: covers absent, already-consumed, and expired identically. */
 function usable(row, nowS) {
-    if (!row || row.consumedAt !== null || row.expiresAt <= nowS)
+    if (!row || row.consumedAt !== null || (row.revokedAt ?? null) !== null || row.expiresAt <= nowS)
         return null;
     return row;
 }
@@ -131,7 +133,12 @@ function linkPage(title, body, cfg) {
     });
 }
 export function emailCodeAuth(opts) {
-    const { gate, store, send, from, linkFor, appName = 'this site', ttlS = 900, maxAttempts = 5, defaultNext = '/', scannerNetworks, endpoints = {}, nowMs = Date.now, } = opts;
+    const { gate, send, from, linkFor, appName = 'this site', ttlS = 900, maxAttempts = 5, defaultNext = '/', scannerNetworks, endpoints = {}, nowMs = Date.now, } = opts;
+    const store = opts.store ??
+        gate.emailSignIns ??
+        (() => {
+            throw new TypeError('emailCodeAuth: no `store`, and the gate has no `emailSignIns`');
+        })();
     const windowS = opts.rateLimit?.windowS ?? 900;
     const maxPerEmail = opts.rateLimit?.maxPerEmail ?? 3;
     const maxPerIp = opts.rateLimit?.maxPerIp ?? 10;
@@ -260,9 +267,7 @@ export function emailCodeAuth(opts) {
             return pages.dead(row.email);
         let signedIn;
         try {
-            signedIn = await gate.signIn(row.email, request, nowMs(), gate.retained
-                ? { pendingId: row.id, email: row.email, kind: 'link', hash: tokenHash }
-                : undefined);
+            signedIn = await gate.signIn(row.email, request, nowMs(), { pendingId: row.id, email: row.email, kind: 'link', hash: tokenHash });
         }
         catch (e) {
             // The browser holds as many logins as the gate retains: back to the app to make room.
@@ -347,9 +352,7 @@ export function emailCodeAuth(opts) {
             return invalid;
         let signedIn;
         try {
-            signedIn = await gate.signIn(row.email, request, nowMs(), gate.retained
-                ? { pendingId: id, email: row.email, kind: 'code', hash: codeHash, maxAttempts }
-                : undefined);
+            signedIn = await gate.signIn(row.email, request, nowMs(), { pendingId: id, email: row.email, kind: 'code', hash: codeHash, maxAttempts });
         }
         catch (e) {
             if (!(e instanceof RetainedLoginError))

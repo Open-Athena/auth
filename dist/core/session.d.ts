@@ -13,6 +13,19 @@ export interface SessionClaims {
      */
     iat: number;
     exp: number;
+    /**
+     * The email sign-in this session came from (its `pending_auth` id), when the gate keeps them (`emailSignIns`). Like
+     * a grant-backed `sub`, it's re-joined on every request, so revoking that sign-in ends the session. Absent on an SSO
+     * session, a share link's, and one minted before the field existed.
+     */
+    src?: string;
+}
+/** The verified claims, as `verifySessionClaims` returns them: `iat` always present, `src` when the session has one. */
+export interface VerifiedClaims {
+    sub: string;
+    iat: number;
+    exp: number;
+    src?: string;
 }
 export declare const emailSub: (email: string) => string;
 export declare const grantSub: (id: string) => string;
@@ -21,26 +34,20 @@ export declare function parseSub(sub: string): {
     kind: 'email' | 'grant';
     value: string;
 } | null;
-export declare function signSession(sub: string, secret: string, nowMs: number, ttlS?: number): Promise<string>;
+export declare function signSession(sub: string, secret: string, nowMs: number, ttlS?: number, { src }?: {
+    src?: string;
+}): Promise<string>;
 /**
- * Returns the verified claims (`sub`, `iat`, `exp`), or null if the value is
+ * Returns the verified claims (`sub`, `iat`, `exp`, and `src` when present), or null if the value is
  * malformed, forged, or expired. `iat` defaults to `0` for cookies minted
  * before the field existed, so an epoch check treats an un-datable session as
  * the oldest possible. Most callers only want `sub` and use `verifySession`.
  */
-export declare function verifySessionClaims(value: string, secret: string, nowMs: number): Promise<{
-    sub: string;
-    iat: number;
-    exp: number;
-} | null>;
+export declare function verifySessionClaims(value: string, secret: string, nowMs: number): Promise<VerifiedClaims | null>;
 /** Signature-checked diagnostics: never trust an unverified payload's expiry. */
 export declare function inspectSessionClaims(value: string, secret: string, nowMs: number): Promise<{
     ok: true;
-    claims: {
-        sub: string;
-        iat: number;
-        exp: number;
-    };
+    claims: VerifiedClaims;
 } | {
     ok: false;
     reason: 'expired' | 'invalid';

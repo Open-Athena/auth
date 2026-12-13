@@ -490,8 +490,9 @@ const toPendingAuth = (r) => ({
     attempts: r.attempts,
     ipHash: r.ip_hash,
     binderHash: r.binder_hash,
+    revokedAt: r.revoked_at,
 });
-const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash`;
+const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash, revoked_at`;
 export function d1PendingAuthStore(db) {
     const byId = async (id) => {
         const row = await db
@@ -512,8 +513,8 @@ export function d1PendingAuthStore(db) {
         async insert(row) {
             await db
                 .prepare(`INSERT INTO pending_auth (${PENDING_COLS})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                .bind(row.id, row.email, row.tokenHash, row.codeHash, row.createdAt, row.expiresAt, row.consumedAt, row.attempts, row.ipHash, row.binderHash ?? null)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .bind(row.id, row.email, row.tokenHash, row.codeHash, row.createdAt, row.expiresAt, row.consumedAt, row.attempts, row.ipHash, row.binderHash ?? null, row.revokedAt ?? null)
                 .run();
         },
         async consume(id, nowS) {
@@ -522,6 +523,13 @@ export function d1PendingAuthStore(db) {
             const res = await db
                 .prepare(`UPDATE pending_auth SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL`)
                 .bind(nowS, id)
+                .run();
+            return res.meta.changes === 1 ? byId(id) : null;
+        },
+        async revoke(id, nowS) {
+            const res = await db
+                .prepare(`UPDATE pending_auth SET revoked_at = ?, consumed_at = COALESCE(consumed_at, ?) WHERE id = ? AND revoked_at IS NULL`)
+                .bind(nowS, nowS, id)
                 .run();
             return res.meta.changes === 1 ? byId(id) : null;
         },

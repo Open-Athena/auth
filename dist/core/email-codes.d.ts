@@ -15,10 +15,13 @@ export interface PendingAuth {
     ipHash: string | null;
     /** Hash of the binder cookie `start` gave the browser that asked: a link opened there signs in at once. */
     binderHash?: string | null;
+    /** When the sign-in was revoked (`gate.revokeSignIn`, or signing out): its session ends, and an unused link is spent. */
+    revokedAt?: number | null;
 }
 export interface EmailCodeOptions {
     gate: Gate;
-    store: PendingAuthStore;
+    /** The pending sign-ins. Default the gate's `emailSignIns`; one of them is required. */
+    store?: PendingAuthStore;
     /** Delivery. Reuse an adapter (`resendEmail`) or any `SendEmail`. */
     send: SendEmail;
     /** `Name <addr@domain>`; the domain must be one the provider has verified. */
