@@ -114,6 +114,7 @@ export interface AuthResponses {
     update: UpdateResponse;
     accounts: AccountsResponse;
     revoke: OkResponse;
+    revokeSignIn: OkResponse;
     disable: OkResponse;
     enable: OkResponse;
     rotate: RotateResponse;

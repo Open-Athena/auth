@@ -35,6 +35,10 @@ export declare function createAuthClient({ basePath, fetch }?: AuthClientOptions
         keepToken: (id: string, token: string) => Promise<import("../core/http.js").OkResponse>;
         forgetToken: (id: string) => Promise<import("../core/http.js").OkResponse>;
     };
+    signIns: {
+        /** End an email sign-in (the id in the log's `signin` row, after `link:` or `code:`) and the session it minted. */
+        revoke: (id: string) => Promise<import("../core/http.js").OkResponse>;
+    };
     log: ({ grant, limit }?: LogInput) => Promise<import("../core/http.js").LogResponse>;
 };
 export type AuthClient = ReturnType<typeof createAuthClient>;

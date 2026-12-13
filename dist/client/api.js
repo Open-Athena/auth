@@ -84,6 +84,10 @@ export function createAuthClient({ basePath = '/api/auth', fetch = globalThis.fe
             keepToken: (id, token) => request(`${grantPath(id)}/token`, 'PUT', { token }),
             forgetToken: (id) => request(`${grantPath(id)}/token`, 'DELETE'),
         },
+        signIns: {
+            /** End an email sign-in (the id in the log's `signin` row, after `link:` or `code:`) and the session it minted. */
+            revoke: (id) => request(`/signins/${segment(id)}/revoke`, 'POST'),
+        },
         log: ({ grant, limit } = {}) => {
             const query = new URLSearchParams();
             if (grant !== undefined)

@@ -34,7 +34,9 @@ export interface AccessEvent {
      * Event detail. On `deny`: `expired`, `revoked`, `disabled`, `exhausted`,
      * `bad-token`, `not-allowed`. On `mint`: the actor, when it isn't an email
      * (`policy`) and so can't be a `sessionSub`. On `update`: the comma-separated
-     * field names that changed, so the ledger shows *what* was altered.
+     * field names that changed, so the ledger shows *what* was altered. On an
+     * email `signin`: how, and which sign-in (`link:<id>` or `code:<id>`, the id
+     * `gate.revokeSignIn` takes); on its `revoke`, `signin:<id>`.
      */
     reason?: string | null;
 }

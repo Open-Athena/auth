@@ -552,6 +552,25 @@ export function authRoutes(gate, opts = {}) {
                 return reply('activity', await audit.activity(id));
             }
         }
+        // End an email sign-in (its id is in the log's `signin` row), as `grants/<id>/revoke` ends a share link. Not for an
+        // admin confined to their own links: a sign-in is no link's.
+        if (seg[0] === 'signins' && seg.length === 3 && seg[2] === 'revoke' && method === 'POST') {
+            const a = await admin();
+            if (a instanceof Response)
+                return a;
+            if (scopeToCreator?.(a) !== undefined)
+                return json({ error: 'not found' }, 404);
+            if (!gate.emailSignIns)
+                return json({ error: 'email sign-ins not kept' }, 501);
+            let id;
+            try {
+                id = decodeURIComponent(seg[1]);
+            }
+            catch {
+                return json({ error: 'invalid sign-in id' }, 400);
+            }
+            return reply('revokeSignIn', { ok: await gate.revokeSignIn(id) });
+        }
         if (seg[0] === 'requests') {
             const a = await require(opts.requestScope ?? adminScope);
             if (a instanceof Response)

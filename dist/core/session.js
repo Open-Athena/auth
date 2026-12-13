@@ -7,7 +7,8 @@
  *
  * `sub` is `e:<email>` for an SSO identity or `g:<grant_id>` for a share link.
  * Grant-backed subs carry no authority of their own: every request re-joins the
- * grant row, so revocation is instant (see `authenticate`).
+ * grant row, so revocation is instant (see `authenticate`). An email sign-in's
+ * session can name its row the same way (`src`).
  */
 import { b64uDecodeBytes, b64uDecodeString, b64uEncode } from './base64.js';
 export const DEFAULT_COOKIE_NAME = 'oa_auth';
@@ -26,15 +27,15 @@ export function parseSub(sub) {
 async function hmacKey(secret, usages) {
     return crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, usages);
 }
-export async function signSession(sub, secret, nowMs, ttlS = DEFAULT_SESSION_TTL_S) {
+export async function signSession(sub, secret, nowMs, ttlS = DEFAULT_SESSION_TTL_S, { src } = {}) {
     const nowS = Math.floor(nowMs / 1000);
-    const claims = { v: 1, sub, iat: nowS, exp: nowS + ttlS };
+    const claims = { v: 1, sub, iat: nowS, exp: nowS + ttlS, ...(src === undefined ? {} : { src }) };
     const body = b64uEncode(enc.encode(JSON.stringify(claims)));
     const sig = await crypto.subtle.sign('HMAC', await hmacKey(secret, ['sign']), enc.encode(body));
     return `${body}.${b64uEncode(sig)}`;
 }
 /**
- * Returns the verified claims (`sub`, `iat`, `exp`), or null if the value is
+ * Returns the verified claims (`sub`, `iat`, `exp`, and `src` when present), or null if the value is
  * malformed, forged, or expired. `iat` defaults to `0` for cookies minted
  * before the field existed, so an epoch check treats an un-datable session as
  * the oldest possible. Most callers only want `sub` and use `verifySession`.
@@ -67,14 +68,16 @@ export async function inspectSessionClaims(value, secret, nowMs) {
     catch {
         return invalid;
     }
-    const { v, sub, iat, exp } = (claims ?? {});
+    const { v, sub, iat, exp, src } = (claims ?? {});
     if (v !== 1 || typeof sub !== 'string' || typeof exp !== 'number' || !Number.isFinite(exp))
+        return invalid;
+    if (src !== undefined && typeof src !== 'string')
         return invalid;
     // `<=` so expiry is judged identically everywhere: grants (`expiresAt > nowS`),
     // id_tokens, and sessions all treat "exactly at exp" as expired.
     if (exp * 1000 <= nowMs)
         return { ok: false, reason: 'expired' };
-    return { ok: true, claims: { sub, iat: typeof iat === 'number' ? iat : 0, exp } };
+    return { ok: true, claims: { sub, iat: typeof iat === 'number' ? iat : 0, exp, ...(src === undefined ? {} : { src }) } };
 }
 /** Returns the `sub` claim, or null if the value is malformed, forged, or expired. */
 export async function verifySession(value, secret, nowMs) {
