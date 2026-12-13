@@ -489,8 +489,9 @@ const toPendingAuth = (r) => ({
     consumedAt: r.consumed_at,
     attempts: r.attempts,
     ipHash: r.ip_hash,
+    binderHash: r.binder_hash,
 });
-const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash`;
+const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash`;
 export function d1PendingAuthStore(db) {
     const byId = async (id) => {
         const row = await db
@@ -511,8 +512,8 @@ export function d1PendingAuthStore(db) {
         async insert(row) {
             await db
                 .prepare(`INSERT INTO pending_auth (${PENDING_COLS})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                .bind(row.id, row.email, row.tokenHash, row.codeHash, row.createdAt, row.expiresAt, row.consumedAt, row.attempts, row.ipHash)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+                .bind(row.id, row.email, row.tokenHash, row.codeHash, row.createdAt, row.expiresAt, row.consumedAt, row.attempts, row.ipHash, row.binderHash ?? null)
                 .run();
         },
         async consume(id, nowS) {

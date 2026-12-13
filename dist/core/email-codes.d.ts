@@ -13,6 +13,8 @@ export interface PendingAuth {
     attempts: number;
     /** HMAC of the client IP the send came from, or null when no IP was present. */
     ipHash: string | null;
+    /** Hash of the binder cookie `start` gave the browser that asked: a link opened there signs in at once. */
+    binderHash?: string | null;
 }
 export interface EmailCodeOptions {
     gate: Gate;
@@ -43,6 +45,19 @@ export interface EmailCodeOptions {
     };
     /** Where a successful link lands. Only same-origin paths; default `/`. */
     defaultNext?: string;
+    /**
+     * Networks (`cf.asOrganization`) whose requests never sign in by link. Default `MAIL_SCANNER_NETWORKS`. (User-agents
+     * come from the gate's `previewBots`.)
+     */
+    scannerNetworks?: readonly RegExp[];
+    /**
+     * Where the pages `verifyLink` shows send a new-link request and a code: `start` and `code`, relative to the link
+     * (their siblings, as the reference mount has them) unless given.
+     */
+    endpoints?: {
+        start?: string;
+        code?: string;
+    };
     nowMs?: () => number;
 }
 export declare function emailCodeAuth(opts: EmailCodeOptions): {

@@ -4,7 +4,7 @@ export { DEFAULT_AVATAR_SIZE, InvalidImageError, MAX_AVATAR_DIMENSION, MAX_INLIN
 export { ASSET_URI_PREFIX, assetId, assetUri } from './core/assets.js';
 export { safeNext } from './core/next.js';
 export { MAX_PROFILE_NAME, SLACK_EMOJI, cleanName, normalizeSlackEmoji } from './core/profile.js';
-export { isBot, isVerifiedBot, looksAutomated, PREVIEW_BOTS, previewBot } from './core/bots.js';
+export { isBot, isVerifiedBot, looksAutomated, MAIL_SCANNER_NETWORKS, mailScanner, PREVIEW_BOTS, previewBot } from './core/bots.js';
 export { renderDecisionPage } from './core/decision-page.js';
 export { DEFAULT_DECISION_TTL_S, DEFAULT_REVERSAL_WINDOW_S, EMAIL_LINK_ACTOR, mayReverse, mintDecisionTokens, readDecisionToken, } from './core/decisions.js';
 export { emailNotify } from './core/email.js';
