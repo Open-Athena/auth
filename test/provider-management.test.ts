@@ -264,7 +264,7 @@ describe('scoped client management', () => {
 
   it('broker disables the API unless grants are explicitly configured; malformed config fails closed', async () => {
     const { db, grant } = await setup()
-    const env = { DB: db, WORKSPACE_DOMAIN: 'openathena.ai', CLIENT_REDIRECT_DOMAIN: 'oa.dev' }
+    const env = { DB: db, ORG_NAME: 'OA', WORKSPACE_DOMAIN: 'openathena.ai', CLIENT_REDIRECT_DOMAIN: 'oa.dev' }
     const req = () => new Request('http://localhost/api/clients', { headers: { authorization: `Bearer ${TOKEN}` } })
     expect(await result(await broker.fetch(req(), env))).toEqual(failure(404, 'not found'))
     expect(await result(await broker.fetch(req(), { ...env, CLIENT_MANAGEMENT_GRANTS: '{invalid' }))).toEqual(failure(503, 'client management unavailable'))

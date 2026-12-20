@@ -9,8 +9,9 @@ import { d1AuditSink, d1GrantStore } from '../../src/adapters/d1.js'
 import { createGate, domainPolicy } from '../../src/index.js'
 import { clientLookup, generateSigningKey, hashClientSecret, oidcProviderRoutes, type SigningJwk } from '../../src/provider/index.js'
 import { testDbRaw } from '../../test/d1-shim.js'
-import { createSql, existsSql, isPreviewSql, lit, listSql, previewConsentTtlSql, previewSourceSql, previewSuffixes, rotateSql, setCallbacksSql, setDisabledSql, setPreviewConsentTtlSql, setPreviewSourceSql } from '../scripts/oa-client.mjs'
+import { createSql, existsSql, isPreviewSql, lit, listSql, previewConsentTtlSql, previewSourceSql, previewSuffixes, redirectDomains, rotateSql, setCallbacksSql, setDisabledSql, setPreviewConsentTtlSql, setPreviewSourceSql } from '../scripts/oa-client.mjs'
 import { adminRoutes, parseAdmins } from '../src/admin.js'
+import { pageFor } from '../src/page.js'
 
 const ORIGIN = 'https://login.test'
 const ADMIN = 'admin@openathena.ai'
@@ -33,6 +34,7 @@ function setup({ previewSuffixes }: { previewSuffixes?: string[] } = {}) {
   const registry = d1ClientRegistry(db)
   const admin = adminRoutes({
     gate,
+    org: 'OA',
     registry,
     staticClients: [{ id: 'in-code', secretHash: 'x', redirectUris: ['https://code.oa.dev/cb'] }],
     admins: parseAdmins(` ${ADMIN.toUpperCase()} , `),
@@ -463,6 +465,23 @@ describe('oa-client.mjs', () => {
       [],
       ['oa-gcs-usage.pages.dev', 'oa-cw-s3-usage.pages.dev', 'oa-hf-usage.pages.dev', 'oa-r2-usage.pages.dev'],
     ])
+  })
+
+  it("reads where callbacks may point from wrangler.toml, as /admin has it", () => {
+    expect([
+      redirectDomains('[vars]\nCLIENT_REDIRECT_DOMAIN = "HCCS.dev"\n'),
+      redirectDomains(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')),
+    ]).toEqual([['hccs.dev'], ['oa.dev']])
+    expect(() => redirectDomains('[vars]\n# CLIENT_REDIRECT_DOMAIN = "oa.dev"\n')).toThrow('wrangler.toml sets no CLIENT_REDIRECT_DOMAIN')
+  })
+
+  it("names the org running the broker in each page's tab title", async () => {
+    const title = async (r: Response) => /<title>(.*)<\/title>/.exec(await r.text())?.[1]
+    expect([
+      await title(pageFor('HCCS')('Registered apps', '')),
+      await title(pageFor('<O&A>')('Refused', '')),
+      await title(pageFor('HCCS')('HCCS sign-in', '')),
+    ]).toEqual(['Registered apps · HCCS sign-in', 'Refused · &#60;O&#38;A&#62; sign-in', 'HCCS sign-in'])
   })
 
   it('quotes a literal so it stays one', () => {

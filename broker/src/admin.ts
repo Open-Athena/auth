@@ -16,7 +16,7 @@ import {
   redirectUriProblem,
   type RegisteredClient,
 } from '@open-athena/auth/provider'
-import { esc, page, redirect } from './page.js'
+import { esc, pageFor, redirect } from './page.js'
 
 /** A logged change's detail: a client's callbacks (create, set-callbacks) or a setting's old → new. */
 function eventDetail(detail: string): string {
@@ -31,6 +31,8 @@ const consentText = (ttlS: number | null) =>
 
 export interface AdminOptions {
   gate: Gate
+  /** Who runs this broker, as its pages name it (`ORG_NAME`). */
+  org: string
   registry: ClientRegistry
   /** Shown read-only, and their ids can't be taken. */
   staticClients: ProviderClient[]
@@ -92,7 +94,8 @@ function clientRows(c: RegisteredClient, draft: Draft | null): string {
 </td></tr>`
 }
 
-export function adminRoutes({ gate, registry, staticClients, admins, redirectDomains, previewSuffixes = [], signInPath }: AdminOptions) {
+export function adminRoutes({ gate, org, registry, staticClients, admins, redirectDomains, previewSuffixes = [], signInPath }: AdminOptions) {
+  const page = pageFor(org)
   const staticIds = new Set(staticClients.map(c => c.id))
 
   async function listPage(actor: string, nonce: string, error: string | null = null, draft: Draft | null = null): Promise<Response> {

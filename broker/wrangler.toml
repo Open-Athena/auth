@@ -1,6 +1,8 @@
 # OA's sign-in broker: an OIDC provider (`@open-athena/auth/provider`) over a
 # Google-only gate restricted to the openathena.ai Workspace. See README.md.
 name = "oa-login"
+# OA's Cloudflare account; `scripts/oa-wrangler.sh` uses it over an ambient $CLOUDFLARE_ACCOUNT_ID.
+account_id = "74981a43be0de7712369306c7b19133d"
 main = "src/index.ts"
 compatibility_date = "2026-06-01"
 workers_dev = false
@@ -17,6 +19,8 @@ database_id = "90240ead-6119-4f86-967d-f2526baf7908"
 migrations_dir = "../migrations"
 
 [vars]
+# Who runs this broker, as its pages name it: "OA sign-in".
+ORG_NAME = "OA"
 # Who may sign in: Google accounts whose id_token carries this Workspace `hd`.
 WORKSPACE_DOMAIN = "openathena.ai"
 # Who may use /admin (comma-separated).

@@ -111,7 +111,7 @@ describe('broker sign-in prompt mapping', () => {
     const origin = devSignin ? 'http://localhost:4191' : ISSUER
     try {
       return await broker.fetch(new Request(`${origin}/signin?${params}`), {
-        DB: db, WORKSPACE_DOMAIN: 'example.test', CLIENT_REDIRECT_DOMAIN: 'example.test',
+        DB: db, ORG_NAME: 'Example', WORKSPACE_DOMAIN: 'example.test', CLIENT_REDIRECT_DOMAIN: 'example.test',
         SESSION_SECRET: 'test-only-session', OIDC_SIGNING_KEY: JSON.stringify(key),
         GOOGLE_CLIENT_ID: 'test-only-client', GOOGLE_CLIENT_SECRET: 'test-only-secret',
         ...(devSignin ? { DEV_SIGNIN: '1' } : {}),

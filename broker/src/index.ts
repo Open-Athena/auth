@@ -21,10 +21,12 @@ import { clientLookup, clientManagementRoutes, githubPreviewPrs, managementToken
 import { d1ClientRegistry, d1ProviderStore } from '@open-athena/auth/provider/d1'
 import { adminRoutes, parseAdmins } from './admin.js'
 import { clients } from './clients.js'
-import { esc, page, redirect } from './page.js'
+import { esc, pageFor, redirect } from './page.js'
 
 export interface Env {
   DB: D1Database
+  /** Who runs this broker, as its pages name it: "<ORG_NAME> sign-in", "<ORG_NAME> apps sign you in through here". */
+  ORG_NAME: string
   WORKSPACE_DOMAIN: string
   /** Comma-separated: who may use `/admin`. */
   ADMIN_EMAILS?: string
@@ -99,6 +101,7 @@ const SSO_MESSAGES: Record<string, string> = {
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const { url, local, secret, key, gate } = config(env, req)
+    const page = pageFor(env.ORG_NAME)
     const issuer = url.origin
     const devSignin = local && env.DEV_SIGNIN === '1'
     const registry = d1ClientRegistry(env.DB)
@@ -130,6 +133,7 @@ export default {
 
     const fromAdmin = await adminRoutes({
       gate,
+      org: env.ORG_NAME,
       registry,
       staticClients: clients,
       admins,
@@ -219,15 +223,15 @@ export default {
           : ''
         if (auth?.kind === 'sso') {
           return page(
-            'OA sign-in',
+            `${env.ORG_NAME} sign-in`,
             `${deniedNote}<p>Signed in as <strong>${esc(auth.email)}</strong>.</p>
-<p class="muted">OA apps sign you in through here.</p>${admins.has(auth.email.toLowerCase()) ? '\n<p><a href="/admin">Registered apps</a></p>' : ''}
+<p class="muted">${esc(env.ORG_NAME)} apps sign you in through here.</p>${admins.has(auth.email.toLowerCase()) ? '\n<p><a href="/admin">Registered apps</a></p>' : ''}
 <form method="post" action="/signout" class="actions"><button>Sign out</button></form>`,
           )
         }
         const start = devSignin ? '/dev/signin?next=/' : '/auth/google/start?next=/&amp;account=choose'
         return page(
-          'OA sign-in',
+          `${env.ORG_NAME} sign-in`,
           `${deniedNote}<p class="muted">Not signed in.</p>
 <div class="actions"><a class="button" href="${start}">Sign in with Google</a></div>`,
         )

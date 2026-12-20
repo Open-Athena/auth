@@ -35,8 +35,8 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
-const DB = 'oa-login'
-const REDIRECT_DOMAINS = ['oa.dev']
+/** `wrangler.toml`'s D1 binding: wrangler takes it in place of the database's name, which differs per deployment. */
+const DB = 'DB'
 const brokerDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 
 /** A SQL string literal: wrangler's `--command` takes no bound parameters. */
@@ -83,6 +83,13 @@ export const setPreviewConsentTtlSql = (id, ttlS, old, actor, at) =>
     `UPDATE provider_clients SET updated_at = ${at}, updated_by = ${lit(actor)} WHERE id = ${lit(id)}`,
     event(id, 'update', actor, at, JSON.stringify({ previewConsentTtlS: [old, ttlS] })),
   ].join('; ')
+
+/** Where callbacks may point: `wrangler.toml`'s `CLIENT_REDIRECT_DOMAIN`, as `/admin` has it. */
+export const redirectDomains = toml => {
+  const d = /^CLIENT_REDIRECT_DOMAIN\s*=\s*"([^"]+)"/m.exec(toml)?.[1]
+  if (!d) throw new Error('wrangler.toml sets no CLIENT_REDIRECT_DOMAIN')
+  return [d.trim().toLowerCase()]
+}
 
 /** The hosts a preview client's pattern may cover: `wrangler.toml`'s `PREVIEW_HOST_SUFFIXES`, what the deployed broker has. */
 export const previewSuffixes = toml =>
@@ -138,9 +145,10 @@ async function main() {
   const exists = () => run(existsSql(id))[0].results.length > 0
   const callbacks = preview => {
     if (!o.callback.length) die('--callback is required')
-    const allow = preview ? { previewSuffixes: previewSuffixes(readFileSync(resolve(brokerDir, 'wrangler.toml'), 'utf8')) } : {}
+    const toml = readFileSync(resolve(brokerDir, 'wrangler.toml'), 'utf8')
+    const allow = preview ? { previewSuffixes: previewSuffixes(toml) } : {}
     for (const uri of o.callback) {
-      const p = redirectUriProblem(uri, REDIRECT_DOMAINS, allow)
+      const p = redirectUriProblem(uri, redirectDomains(toml), allow)
       if (p) die(p)
     }
     return o.callback

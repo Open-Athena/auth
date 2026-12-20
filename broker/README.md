@@ -51,7 +51,7 @@ The broker keeps its own copy of each person's Google photo, taken at sign-in. A
 Rows written before `seed-pending` existed can't tell "the seed found no photo" from "the person cleared it", so nothing fills them automatically. On the broker nothing can clear a photo (it mounts no profile routes), so this is safe to run once; the row fills at that person's next Google sign-in here:
 
 ```bash
-scripts/oa-wrangler.sh d1 execute oa-login --remote --command "UPDATE profiles SET avatar_src = 'seed-pending' WHERE avatar IS NULL AND avatar_src IS NULL"
+scripts/oa-wrangler.sh d1 execute DB --remote --command "UPDATE profiles SET avatar_src = 'seed-pending' WHERE avatar IS NULL AND avatar_src IS NULL"
 ```
 
 An app can run the same statement on its own database, if nobody there has cleared a photo they'd want kept off (it would come back). See [`specs/done/broker-picture-claim.md`].
@@ -67,7 +67,7 @@ pnpm dev                              # http://localhost:4191
 
 ## Provisioning
 
-From this directory, with the OA Cloudflare token in the environment (`direnv exec .`):
+From this directory, with a token for `wrangler.toml`'s `account_id` (OA's) in `$CLOUDFLARE_ADMIN_TOKEN` (`direnv exec .`):
 
 ```bash
 scripts/oa-wrangler.sh d1 create oa-login     # then put its id in wrangler.toml
@@ -78,6 +78,8 @@ scripts/oa-wrangler.sh secret put GOOGLE_CLIENT_ID
 scripts/oa-wrangler.sh secret put GOOGLE_CLIENT_SECRET
 pnpm run deploy   # not `pnpm deploy`: that's pnpm's own command
 ```
+
+Another org runs its own broker from the same code by changing `wrangler.toml`: `name`, `account_id`, the route, the D1 database, and `[vars]` (`ORG_NAME`, which the pages name, `WORKSPACE_DOMAIN`, `ADMIN_EMAILS`, `CLIENT_REDIRECT_DOMAIN`, `PREVIEW_HOST_SUFFIXES`). The scripts read those too: `oa-wrangler.sh` the account, `oa-client.mjs` the callback domain and preview hosts, and both reach D1 by its binding (`DB`) rather than its name.
 
 The Google client is a "Web application" OAuth client in an OA GCP project, with redirect URI `https://login.oa.dev/auth/google/callback` (`../scripts/provision-oauth-client.mjs` walks the console step). Its consent screen should be "Internal" to the Workspace.
 

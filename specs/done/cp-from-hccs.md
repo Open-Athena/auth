@@ -1,6 +1,6 @@
 # CP `hccs` â†’ OA: the broker deployable by another org from `wrangler.toml` alone
 
-Status: proposed 2026-12-19, from the `~/c/hccs/auth` session (HCCS's broker, login.hccs.dev).
+Status: done 2026-12-20, as one adapted CP on `rw/one-tap-auto-select` (``[CP cursor: hccs `ad0e9e1`]``). Proposed 2026-12-19 by the `~/c/hccs/auth` session (HCCS's broker, login.hccs.dev). login.oa.dev doesn't run it until the broker is redeployed.
 
 `hccs` is a peer of OA's branches: a worktree of this repo at `~/c/hccs/auth`, pushed to the public hudcostreets/auth (remote `h`). The two stay in step by cherry-picks both ways (`git cp`), never merges.
 
@@ -25,3 +25,12 @@ The broker home page's tab title says "<org> sign-in" once, not "<org> sign-in Â
 HCCS's values in `broker/wrangler.toml`, and the two `broker/test/admin.test.ts` expectations that read that file. This is the intended difference between the branches.
 
 When done, mark the cursor: ``[CP cursor: hccs `ad0e9e1`]``.
+
+## Result
+
+Both commits applied as they stand: `6e4541f` already carried OA's values, and `ad0e9e1`'s test hunk doesn't touch the expectations `10d2cde` changes, so `broker/test/admin.test.ts` still expects `oa.dev` from OA's `wrangler.toml`.
+
+- Root `pnpm typecheck` and `pnpm build`: clean. `pnpm test`: 84 files, 1557 passed, 3 skipped. Broker typecheck: clean.
+- `scripts/oa-wrangler.sh deploy --dry-run`: `env.DB (oa-login)`, `ORG_NAME ("OA")`, `WORKSPACE_DOMAIN`, `ADMIN_EMAILS`, `CLIENT_REDIRECT_DOMAIN ("oa.dev")`, `PREVIEW_HOST_SUFFIXES`, i.e. today's bindings plus `ORG_NAME`.
+
+Later passes need no spec: `/cp hccs` here, `/cp rw/one-tap-auto-select` in `~/c/hccs/auth`, both reading `.claude/cp.yml`.
