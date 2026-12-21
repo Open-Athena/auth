@@ -22,7 +22,6 @@
  * to domains the operator listed in `MAIL_DOMAINS`.
  */
 import { type SendEmail, emailCodeAuth } from '@open-athena/auth'
-import { d1PendingAuthStore } from '@open-athena/auth/d1'
 import { resendEmail } from '@open-athena/auth/resend'
 import { type Env, gates, json, mailable } from '../../_lib/gates.js'
 
@@ -102,7 +101,6 @@ export const onRequest = async ({ request, env, waitUntil }: Ctx): Promise<Respo
 
   const handlers = emailCodeAuth({
     gate: viewGate,
-    store: d1PendingAuthStore(env.DB),
     send,
     from: env.MAIL_FROM ?? 'the @open-athena/auth demo <noreply@localhost>',
     // The magic link lands on this same mount's `verify` route, then on the dashboard.

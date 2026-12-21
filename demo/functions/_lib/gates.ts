@@ -10,7 +10,7 @@
  * to show.
  */
 import { type AuditQuery, type EmailPolicy, createGate, domainPolicy, firstMatch } from '@open-athena/auth'
-import { d1AuditQuery, d1AuditSink, d1GrantStore, d1ProfileStore, d1RequestStore, d1RetainedStore } from '@open-athena/auth/d1'
+import { d1AuditQuery, d1AuditSink, d1GrantStore, d1PendingAuthStore, d1ProfileStore, d1RequestStore, d1RetainedStore } from '@open-athena/auth/d1'
 import type { RetainedLimits } from '@open-athena/auth'
 
 export interface Env {
@@ -143,6 +143,9 @@ export function gates(env: Env, req: Request) {
     // Several accounts per browser: sign in as a second address, or open a
     // share link while signed in, and switch between them from the nav.
     retained: { store: retainedStore },
+    // An emailed link or code's login names its sign-in, so revoking the sign-in (or signing out of that login) ends
+    // it. `emailCodeAuth` uses this store too.
+    emailSignIns: d1PendingAuthStore(env.DB),
   })
 
   // Strangers' access requests go through *this* gate (`/api/admin/request`):
