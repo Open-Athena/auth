@@ -23,7 +23,7 @@ function fixture(overrides: Partial<RetainedLimits> = {}) {
   databases.push(sqlite)
   sqlite.exec('PRAGMA foreign_keys = ON')
   for (const name of ['0001_init.sql', '0002_access_log_location.sql', '0003_retained_logins.sql', '0004_retained_principals.sql',
-    'retained-login/0001_admission.sql']) {
+    '0011_retained_sessions_src.sql', 'retained-login/0001_admission.sql']) {
     sqlite.exec(readFileSync(fileURLToPath(new URL(`../migrations/${name}`, import.meta.url).href), 'utf8'))
   }
   const executions = new WeakMap<D1PreparedStatement, () => D1Result>()
@@ -117,6 +117,21 @@ describe('D1 retained registry: logins, selection and removal', () => {
     expect([second, await live(f)]).toEqual([at(2, 'b'), [['a', 'e:ann@x.test'], ['b', 'e:bob@y.test']]])
   })
 
+  it("keeps the email sign-in a login names; a share-link login can't name one", async () => {
+    const f = await set()
+    f.grant()
+    expect(await f.store.addSession({
+      ...browser, expected: at(0), sessionId: 'a', sub: 'e:ann@x.test', issuedAt: 100, expiresAt: 5000, select: true, src: 'signin',
+    }, 100)).toEqual(at(1, 'a'))
+    expect(await f.store.addSession({
+      ...browser, expected: at(1, 'a'), sessionId: 'b', sub: 'e:bob@y.test', issuedAt: 100, expiresAt: 5000, select: true,
+    }, 100)).toEqual(at(2, 'b'))
+    expect((await f.store.sessions(browser, 100)).map(r => [r.id, r.src])).toEqual([['a', 'signin'], ['b', null]])
+    await expect(f.store.addSession({
+      ...browser, expected: at(2, 'b'), sessionId: 'g', sub: 'g:grant', issuedAt: 100, expiresAt: 5000, select: true, src: 'signin',
+    }, 100)).rejects.toThrow(new TypeError('Only an email login names a sign-in'))
+  })
+
   it('refuses a stale context, a past expiry, or a full set; re-signing in as the same address needs no room and replaces it', async () => {
     const f = await set({ sessions: 1 })
     expect(await add(f, { id: 'a', sub: 'e:ann@x.test', version: 0 })).toEqual(at(1, 'a'))
@@ -207,8 +222,8 @@ describe('D1 retained registry: logins, selection and removal', () => {
 
   it('the table refuses a principal that names no grant, or a grant session without its grant id', async () => {
     const f = await set()
-    expect(() => f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('x', 'browser', NULL, 1, 2, NULL, 'g:grant')`)).toThrow(/CHECK constraint failed/)
-    expect(() => f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('x', 'browser', NULL, 1, 2, NULL, 'x:who')`)).toThrow(/CHECK constraint failed/)
+    expect(() => f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('x', 'browser', NULL, 1, 2, NULL, 'g:grant', NULL)`)).toThrow(/CHECK constraint failed/)
+    expect(() => f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('x', 'browser', NULL, 1, 2, NULL, 'x:who', NULL)`)).toThrow(/CHECK constraint failed/)
     await expect(add(f, { id: 'x', sub: 'nobody', version: 0 })).rejects.toThrow('Invalid retained principal')
   })
 })
@@ -233,7 +248,7 @@ describe('optional D1 retained incoming completion', () => {
     const f = await ready()
     expect(await f.store.commitIncoming(f.input, 101)).toEqual({ sessionId: 'session', committedVersion: 2 })
     expect(f.rows('retained_sessions')).toEqual([{
-      id: 'session', browser_set_id: 'browser', grant_id: 'grant', issued_at: 101, expires_at: 3701, revoked_at: null, sub: 'g:grant',
+      id: 'session', browser_set_id: 'browser', grant_id: 'grant', issued_at: 101, expires_at: 3701, revoked_at: null, sub: 'g:grant', src: null,
     }])
     expect(f.rows('grants').map(g => [g.redeems, g.first_used_at, g.last_used_at])).toEqual([[1, 101, 101]])
     expect(f.rows('retained_pending').map(p => [p.id, p.consumed_operation_id])).toEqual([['pending', 'operation']])
@@ -338,7 +353,7 @@ describe('optional D1 retained incoming completion', () => {
 
   it('capacity is checked at the authoritative insert boundary', async () => {
     const f = await ready({ sessions: 1 })
-    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('prior', 'browser', 'grant', 90, 1000, NULL, 'g:grant')`)
+    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('prior', 'browser', 'grant', 90, 1000, NULL, 'g:grant', NULL)`)
     // A different grant cannot use the prior session's slot or identity.
     f.grant('second', 'second-hash')
     f.sqlite.exec("UPDATE retained_pending SET grant_id = 'second', token_hash = 'second-hash'")
@@ -353,13 +368,13 @@ describe('optional D1 retained incoming completion', () => {
     'sessions_invalid_before = 90',
   ])('reuses still-valid evidence at capacity without redeeming: %s', async change => {
     const f = await ready({ sessions: 1 })
-    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('existing', 'browser', 'grant', 90, 1000, NULL, 'g:grant')`)
+    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('existing', 'browser', 'grant', 90, 1000, NULL, 'g:grant', NULL)`)
     f.sqlite.exec(`UPDATE grants SET ${change}`)
     const grantsBefore = f.rows('grants')
     expect(await f.store.commitIncoming(f.input, 101)).toEqual({ sessionId: 'existing', committedVersion: 2 })
     expect(f.rows('grants')).toEqual(grantsBefore)
     expect(f.rows('retained_sessions')).toEqual([{
-      id: 'existing', browser_set_id: 'browser', grant_id: 'grant', issued_at: 90, expires_at: 1000, revoked_at: null, sub: 'g:grant',
+      id: 'existing', browser_set_id: 'browser', grant_id: 'grant', issued_at: 90, expires_at: 1000, revoked_at: null, sub: 'g:grant', src: null,
     }])
     expect(f.rows('retained_operations').map(o => [o.session_id, o.minted])).toEqual([['existing', 0]])
   })
@@ -373,7 +388,7 @@ describe('optional D1 retained incoming completion', () => {
     "UPDATE retained_sessions SET expires_at = 101",
   ])('cannot reuse invalid evidence or invalid pending proof: %s', async change => {
     const f = await ready()
-    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('existing', 'browser', 'grant', 90, 1000, NULL, 'g:grant')`)
+    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('existing', 'browser', 'grant', 90, 1000, NULL, 'g:grant', NULL)`)
     // Prevent fallback minting so an invalid existing session cannot be renewed.
     f.sqlite.exec('UPDATE grants SET redeems = max_redeems')
     f.sqlite.exec(change)
@@ -431,7 +446,7 @@ describe('optional D1 retained incoming completion', () => {
 
   it('session unique constraint failure rolls back proof and redemption', async () => {
     const f = await ready()
-    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('session', 'browser', 'grant', 90, 100, NULL, 'g:grant')`)
+    f.sqlite.exec(`INSERT INTO retained_sessions VALUES ('session', 'browser', 'grant', 90, 100, NULL, 'g:grant', NULL)`)
     const before = f.snapshot()
     await expect(f.store.commitIncoming(f.input, 101)).rejects.toThrow('UNIQUE constraint failed: retained_sessions.id')
     expect(f.snapshot()).toEqual(before)

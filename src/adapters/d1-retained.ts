@@ -40,7 +40,7 @@ function pending(input: PendingIncoming, now: number): void {
   id(input.tokenHash)
 }
 
-/** The retained-login registry on D1: requires root migrations 0003/0004 plus
+/** The retained-login registry on D1: requires root migrations 0003/0004 (and 0011) plus
  * migrations/retained-login/0001_admission.sql and transactional D1 batch.
  * No read/independent-write completion, compensations or network policy callbacks.
  * Hard storage quotas count expired rows too until `cleanup` removes them.
@@ -112,7 +112,7 @@ export function d1RetainedStore(db: D1Database, suppliedLimits: RetainedLimits):
 
     async sessions(i, now) {
       binding(i, now)
-      const rows = await sql(`SELECT s.id, s.sub, s.issued_at AS issuedAt, s.expires_at AS expiresAt
+      const rows = await sql(`SELECT s.id, s.sub, s.issued_at AS issuedAt, s.expires_at AS expiresAt, s.src
         FROM retained_sessions s JOIN retained_browser_sets b ON b.id = s.browser_set_id
         WHERE ${liveBrowser} AND s.revoked_at IS NULL AND s.expires_at > ? ORDER BY s.issued_at, s.rowid`,
       ...browserArgs(i, now), now).all<RetainedSession>()
@@ -132,6 +132,10 @@ export function d1RetainedStore(db: D1Database, suppliedLimits: RetainedLimits):
       expectedFor(i, now)
       id(i.sessionId)
       principal(i.sub)
+      if (i.src !== undefined) {
+        id(i.src)
+        if (!i.sub.startsWith('e:')) throw new TypeError('Only an email login names a sign-in')
+      }
       integer(i.issuedAt)
       integer(i.expiresAt)
       if (i.expiresAt <= now || i.issuedAt > now) return null
@@ -140,11 +144,11 @@ export function d1RetainedStore(db: D1Database, suppliedLimits: RetainedLimits):
       const results = await db.batch<SelectionContext>([
         // Room is counted without the login this one replaces: re-signing in as
         // the same address never needs a free slot.
-        sql(`INSERT INTO retained_sessions (id, browser_set_id, grant_id, issued_at, expires_at, sub)
-          SELECT ?, b.id, ?, ?, ?, ? FROM retained_browser_sets b WHERE ${expectedBrowser}
+        sql(`INSERT INTO retained_sessions (id, browser_set_id, grant_id, issued_at, expires_at, sub, src)
+          SELECT ?, b.id, ?, ?, ?, ?, ? FROM retained_browser_sets b WHERE ${expectedBrowser}
           AND (SELECT COUNT(*) FROM retained_sessions WHERE browser_set_id = b.id AND revoked_at IS NULL
             AND expires_at > ? AND sub != ?) < ?`,
-        i.sessionId, grantId, i.issuedAt, i.expiresAt, i.sub, ...contextArgs(i, now), now, i.sub, limits.sessions),
+        i.sessionId, grantId, i.issuedAt, i.expiresAt, i.sub, i.src ?? null, ...contextArgs(i, now), now, i.sub, limits.sessions),
         // The browser set moves to the new login if it's to be selected, or if
         // the login it replaces was the active one.
         sql(`UPDATE retained_browser_sets AS b SET
@@ -170,6 +174,7 @@ export function d1RetainedStore(db: D1Database, suppliedLimits: RetainedLimits):
       principal(sub)
       if (i.proof.kind !== 'link' && i.proof.kind !== 'code') throw new TypeError('Invalid email proof kind')
       if (i.proof.kind === 'code') integer(i.proof.maxAttempts, true)
+      if (i.src !== undefined && i.src !== i.proof.pendingId) throw new TypeError("An email login names its proof's sign-in")
       integer(i.issuedAt)
       integer(i.expiresAt)
       integer(now + limits.retryTtlS)
@@ -205,9 +210,9 @@ export function d1RetainedStore(db: D1Database, suppliedLimits: RetainedLimits):
         sql(`UPDATE pending_auth AS p SET consumed_at = ? WHERE ${proofGuard} AND EXISTS (${op})`,
         now, ...proofArgs, attempt),
         stage(1),
-        sql(`INSERT INTO retained_sessions (id, browser_set_id, grant_id, issued_at, expires_at, sub)
-          SELECT session_id, browser_set_id, NULL, ?, ?, ? FROM retained_operations WHERE ${own}`,
-        i.issuedAt, i.expiresAt, sub, attempt),
+        sql(`INSERT INTO retained_sessions (id, browser_set_id, grant_id, issued_at, expires_at, sub, src)
+          SELECT session_id, browser_set_id, NULL, ?, ?, ?, ? FROM retained_operations WHERE ${own}`,
+        i.issuedAt, i.expiresAt, sub, i.src ?? null, attempt),
         stage(2),
         sql(`UPDATE retained_browser_sets AS b SET
           active_session_id = CASE WHEN ? = 1 OR active_session_id IN (SELECT id FROM retained_sessions

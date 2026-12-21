@@ -192,8 +192,9 @@ export interface GateOptions {
    * it, an email sign-in works like a share link: the session its link or code mints names its row (`src`), and is
    * re-joined to it on every request, so `revokeSignIn` (or the person signing out) ends that session, and only that
    * one. A session naming a row is refused by a gate without this, or once the row is gone: keep rows at least as long
-   * as sessions last. Needs `migrations/0010_pending_auth_revoked.sql`. Retained mode doesn't use it yet: its logins
-   * don't name their sign-in.
+   * as sessions last. Needs `migrations/0010_pending_auth_revoked.sql`. In retained mode a login names its sign-in
+   * the same way (`retained_sessions.src`, `migrations/0011_retained_sessions_src.sql`), and signing out of it, or
+   * removing it from the browser, revokes the sign-in.
    */
   emailSignIns?: PendingAuthStore
 }
@@ -455,6 +456,7 @@ export function createGate(opts: GateOptions) {
         sessionTtlS,
         resolve: (req, claims, nowS, o) => resolveClaims(req, claims, nowS, o),
         grantById: id => store.byId(id),
+        emailSignIns,
       })
     : null
   const log = (event: AccessEvent): Promise<void> => audit.log(event)
@@ -797,8 +799,8 @@ export function createGate(opts: GateOptions) {
       await logWithRequest(req, { event: 'deny', sessionSub: emailSub(email), reason: 'not-allowed' }, nowS)
       return null
     }
-    // Retained mode adds the login to this browser and selects it, keeping its others. Otherwise an email sign-in's
-    // session names its row, when the gate keeps them, so it can be revoked.
+    // Retained mode adds the login to this browser and selects it, keeping its others. Either way an email sign-in's
+    // session (or login) names its row, when the gate keeps them, so it can be revoked.
     const src = emailSignIns && proof ? proof.pendingId : undefined
     const cookies = retained
       ? await retained.signIn(req, email, nowMs, proof)

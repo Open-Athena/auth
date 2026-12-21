@@ -194,7 +194,7 @@ describe('D1 atomic email-proof guards', () => {
     })
     expect(f.raw.prepare('SELECT * FROM retained_sessions').all()).toEqual([
       { id: 'session', browser_set_id: 'browser', grant_id: null, sub: `e:${EMAIL}`,
-        issued_at: NOW, expires_at: NOW + 1000, revoked_at: null },
+        issued_at: NOW, expires_at: NOW + 1000, revoked_at: null, src: null },
     ])
     const before = f.snapshot()
     expect(await f.retained.commitEmail(f.input, NOW)).toEqual({ ok: false, error: 'email-proof-invalid' })
@@ -287,9 +287,18 @@ describe('D1 atomic email-proof guards', () => {
     expect(f.snapshot()).toEqual(before)
   })
 
+  it("names the proof's sign-in when asked to, and no other", async () => {
+    const f = await ready()
+    await expect(f.retained.commitEmail({ ...f.input, src: 'another' }, NOW)).rejects.toThrow(new TypeError("An email login names its proof's sign-in"))
+    expect(await f.retained.commitEmail({ ...f.input, src: 'proof' }, NOW)).toEqual({
+      ok: true, selection: { browserSetId: 'browser', sessionId: 'session', version: 1 },
+    })
+    expect(f.raw.prepare('SELECT id, src FROM retained_sessions').all()).toEqual([{ id: 'session', src: 'proof' }])
+  })
+
   it('a colliding session selector rolls back proof instead of reusing another login', async () => {
     const f = await ready()
-    f.raw.exec(`INSERT INTO retained_sessions VALUES ('session', 'browser', NULL, ${NOW - 100}, ${NOW}, NULL, 'e:other@example.test')`)
+    f.raw.exec(`INSERT INTO retained_sessions VALUES ('session', 'browser', NULL, ${NOW - 100}, ${NOW}, NULL, 'e:other@example.test', NULL)`)
     const before = f.snapshot()
     await expect(f.retained.commitEmail(f.input, NOW)).rejects.toThrow('UNIQUE constraint failed: retained_sessions.id')
     expect(f.snapshot()).toEqual(before)

@@ -70,6 +70,8 @@ export interface RetainedSession {
   sub: string
   issuedAt: number
   expiresAt: number
+  /** The email sign-in it came from (its `pending_auth` id), which the gate re-joins; null when it names none. */
+  src: string | null
 }
 
 /** An incoming share link validated for this browser but not yet chosen: proof, not access. */
@@ -93,6 +95,11 @@ export interface AddSession extends RetainedBinding {
   expiresAt: number
   /** Make it the active selection (a normal sign-in does). */
   select: boolean
+  /**
+   * The email sign-in it came from (its `pending_auth` id), for a gate that keeps them (`emailSignIns`): an imported
+   * cookie's `src`, or the proof's own sign-in. An email principal's only.
+   */
+  src?: string
 }
 
 /** Hashed evidence from the email flow, never a pending ID or email alone. */
@@ -101,6 +108,7 @@ export type EmailProof = { pendingId: string; email: string } & (
   | { kind: 'code'; hash: string; maxAttempts: number }
 )
 
+/** `src`, when given, is the proof's own sign-in (`proof.pendingId`). */
 export interface CommitEmail extends Omit<AddSession, 'sub'> {
   proof: EmailProof
 }
