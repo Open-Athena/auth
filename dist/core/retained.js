@@ -11,6 +11,11 @@
  * (`X-OA-Selection-Context`), so a form opened as A can't submit as B after
  * another tab switched.
  *
+ * A login from an email sign-in names it (`src`) when the gate keeps them
+ * (`emailSignIns`), and is checked against it on every request like a
+ * single-session cookie: revoking the sign-in ends the login, and signing out
+ * of the login (or removing it) revokes the sign-in.
+ *
  * Off unless a gate is given `retained`; the single-cookie path is unchanged.
  */
 import { b64uEncode } from './base64.js';
@@ -32,6 +37,8 @@ export class RetainedLoginError extends Error {
     }
 }
 const enc = new TextEncoder();
+/** A login's evidence, as the gate checks it: its principal, when it was issued, and the email sign-in it names. */
+const claimsOf = (s) => s.src != null ? { sub: s.sub, iat: s.issuedAt, src: s.src } : { sub: s.sub, iat: s.issuedAt };
 export function retainedMode(opts, deps) {
     const { store, incoming = 'keep' } = opts;
     const gateId = opts.gateId ?? deps.gateCookie;
@@ -45,6 +52,14 @@ export function retainedMode(opts, deps) {
     const handleSetCookie = (req, handle, browser, nowS) => `${handleCookie}=${handle}; ${cookieAttrs(req, Math.max(0, browser.expiresAt - nowS))}`;
     const clearHandle = (req) => `${handleCookie}=; ${cookieAttrs(req, 0)}`;
     const clearLegacy = (req) => clearCookie({ name: deps.gateCookie, secure: isSecureRequest(req) });
+    /** Signing out of logins revokes the email sign-ins they name, so the sign-in is as over as the login. */
+    async function revokeSignIns(sessions, nowS) {
+        if (!deps.emailSignIns)
+            return;
+        for (const s of sessions)
+            if (s?.src != null)
+                await deps.emailSignIns.revoke(s.src, nowS);
+    }
     /** The live set this request's handle names, or null (no handle, or a dead one). */
     async function held(req, nowS) {
         const handle = readCookie(req, handleCookie);
@@ -92,6 +107,7 @@ export function retainedMode(opts, deps) {
                         issuedAt: claims.claims.iat,
                         expiresAt: claims.claims.exp,
                         select: true,
+                        ...(claims.claims.src !== undefined ? { src: claims.claims.src } : {}),
                     }, nowS);
                     if (ctx)
                         browser = (await store.browser(binding, nowS));
@@ -108,7 +124,7 @@ export function retainedMode(opts, deps) {
         const session = (await store.sessions(h.binding, nowS)).find(s => s.id === id) ?? null;
         if (!session)
             return { auth: null, reason: 'expired', session: null };
-        return { ...(await deps.resolve(req, { sub: session.sub, iat: session.issuedAt }, nowS, o)), session };
+        return { ...(await deps.resolve(req, claimsOf(session), nowS, o)), session };
     }
     /** The client's selection context, or a 409-worthy refusal. */
     function expected(req, h) {
@@ -133,7 +149,7 @@ export function retainedMode(opts, deps) {
         const sessions = await store.sessions(h.binding, nowS);
         const accounts = [];
         for (const s of sessions) {
-            const { auth } = await deps.resolve(req, { sub: s.sub, iat: s.issuedAt }, nowS, { quiet: true, logView: false });
+            const { auth } = await deps.resolve(req, claimsOf(s), nowS, { quiet: true, logView: false });
             // A login whose evidence no longer holds (a revoked link, a delisted
             // address) isn't offered: switching to it would only fail.
             if (!auth)
@@ -200,6 +216,7 @@ export function retainedMode(opts, deps) {
                     const result = await store.commitEmail({
                         ...h.binding, expected: contextOf(browser), sessionId: generateId(), proof,
                         issuedAt: nowS, expiresAt: nowS + deps.sessionTtlS, select: true,
+                        ...(deps.emailSignIns ? { src: proof.pendingId } : {}),
                     }, nowS);
                     if (result.ok)
                         return cookies;
@@ -264,7 +281,7 @@ export function retainedMode(opts, deps) {
             if (sessionId !== null) {
                 // Switching to a login whose evidence no longer holds would only fail on the next request.
                 const s = (await store.sessions(h.binding, nowS)).find(x => x.id === sessionId);
-                const ok = s && (await deps.resolve(req, { sub: s.sub, iat: s.issuedAt }, nowS, { quiet: true, logView: false })).auth;
+                const ok = s && (await deps.resolve(req, claimsOf(s), nowS, { quiet: true, logView: false })).auth;
                 if (!ok)
                     return null;
             }
@@ -273,15 +290,20 @@ export function retainedMode(opts, deps) {
                 throw new RetainedLoginError('selection_context_conflict');
             return await view({ ...h, browser: (await store.browser(h.binding, nowS)) }, req, nowS);
         },
-        /** Take one login off this browser. Removing the active one leaves it signed out: nothing else is selected. */
+        /**
+         * Take one login off this browser (revoking the email sign-in it names). Removing the active one leaves it signed
+         * out: nothing else is selected.
+         */
         async remove(req, sessionId, nowMs) {
             const nowS = sec(nowMs);
             const h = await held(req, nowS);
             if (!h)
                 return null;
+            const removing = (await store.sessions(h.binding, nowS)).find(s => s.id === sessionId);
             const ctx = await store.remove({ ...h.binding, expected: expected(req, h), sessionId }, nowS);
             if (!ctx)
                 throw new RetainedLoginError('selection_context_conflict');
+            await revokeSignIns([removing], nowS);
             return await view({ ...h, browser: (await store.browser(h.binding, nowS)) }, req, nowS);
         },
         /** Choose a held incoming link: it becomes a login (spending a redemption only if it's new here) and the active one. */
@@ -313,8 +335,9 @@ export function retainedMode(opts, deps) {
             return await view({ ...h, browser: (await store.browser(h.binding, nowS)) }, req, nowS);
         },
         /**
-         * Sign out of the active login only: it's removed from this browser, and
-         * the others stay. A stale selection header is refused. No header at all
+         * Sign out of the active login only: it's removed from this browser (and
+         * the email sign-in it names revoked), and the others stay. A stale
+         * selection header is refused. No header at all
          * is what a client from before retained mode sends; it signs out whichever
          * login is active now, since a sign-out can only ever take access away.
          */
@@ -325,9 +348,11 @@ export function retainedMode(opts, deps) {
             if (!h || !h.browser.activeSessionId)
                 return cookies;
             const sent = req.headers.get(SELECTION_CONTEXT_HEADER) === null ? contextOf(h.browser) : expected(req, h);
+            const leaving = (await store.sessions(h.binding, nowS)).find(s => s.id === h.browser.activeSessionId);
             const ctx = await store.remove({ ...h.binding, expected: sent, sessionId: h.browser.activeSessionId }, nowS);
             if (!ctx)
                 throw new RetainedLoginError('selection_context_conflict');
+            await revokeSignIns([leaving], nowS);
             return cookies;
         },
         /**
@@ -357,12 +382,18 @@ export function retainedMode(opts, deps) {
             }
             return removed;
         },
-        /** Sign this browser out of every login it holds; the handle is cleared. Other browsers are untouched. */
+        /**
+         * Sign this browser out of every login it holds (revoking the email sign-ins they name); the handle is cleared.
+         * Other browsers are untouched.
+         */
         async signOutAll(req, nowMs) {
             const nowS = sec(nowMs);
             const h = await held(req, nowS);
-            if (h)
-                await store.endBrowser(h.binding, nowS);
+            if (h) {
+                const leaving = await store.sessions(h.binding, nowS);
+                if (await store.endBrowser(h.binding, nowS))
+                    await revokeSignIns(leaving, nowS);
+            }
             return [clearHandle(req), ...(readCookie(req, deps.gateCookie) !== null ? [clearLegacy(req)] : [])];
         },
         /**
