@@ -1,5 +1,6 @@
 import type { AccountsResponse } from './http.js';
 import type { EmailProof, RetainedStore } from './retained-store.js';
+import type { PendingAuthStore } from './store.js';
 import { type Auth, type Grant } from './types.js';
 /** What an incoming share link does while another login is active. */
 export type IncomingDecision = 'keep' | 'switch';
@@ -37,6 +38,7 @@ export declare class RetainedLoginError extends Error {
 export type ResolveSub = (req: Request, claims: {
     sub: string;
     iat: number;
+    src?: string;
 }, nowS: number, opts: {
     quiet: boolean;
     logView: boolean;
@@ -50,6 +52,8 @@ interface Deps {
     sessionTtlS: number;
     resolve: ResolveSub;
     grantById: (id: string) => Promise<Grant | null>;
+    /** The gate's email sign-ins, when it keeps them: logins then name theirs (`src`). */
+    emailSignIns?: PendingAuthStore;
 }
 export declare function retainedMode(opts: RetainedOptions, deps: Deps): {
     handleCookie: string;
@@ -98,13 +102,17 @@ export declare function retainedMode(opts: RetainedOptions, deps: Deps): {
     accounts(req: Request, nowMs: number): Promise<AccountsResponse | null>;
     /** Switch to one of this browser's logins (or to none). Never extends its evidence. */
     select(req: Request, sessionId: string | null, nowMs: number): Promise<AccountsResponse | null>;
-    /** Take one login off this browser. Removing the active one leaves it signed out: nothing else is selected. */
+    /**
+     * Take one login off this browser (revoking the email sign-in it names). Removing the active one leaves it signed
+     * out: nothing else is selected.
+     */
     remove(req: Request, sessionId: string, nowMs: number): Promise<AccountsResponse | null>;
     /** Choose a held incoming link: it becomes a login (spending a redemption only if it's new here) and the active one. */
     acceptIncoming(req: Request, pendingId: string, nowMs: number): Promise<AccountsResponse | null>;
     /**
-     * Sign out of the active login only: it's removed from this browser, and
-     * the others stay. A stale selection header is refused. No header at all
+     * Sign out of the active login only: it's removed from this browser (and
+     * the email sign-in it names revoked), and the others stay. A stale
+     * selection header is refused. No header at all
      * is what a client from before retained mode sends; it signs out whichever
      * login is active now, since a sign-out can only ever take access away.
      */
@@ -114,7 +122,10 @@ export declare function retainedMode(opts: RetainedOptions, deps: Deps): {
      * select its latest email sign-in. Returns the removed logins' subs (`g:<grant id>`), for the log.
      */
     clearLinks(req: Request, nowMs: number): Promise<string[]>;
-    /** Sign this browser out of every login it holds; the handle is cleared. Other browsers are untouched. */
+    /**
+     * Sign this browser out of every login it holds (revoking the email sign-ins they name); the handle is cleared.
+     * Other browsers are untouched.
+     */
     signOutAll(req: Request, nowMs: number): Promise<string[]>;
     /**
      * For an app's own cookie-authenticated mutations: refuse one sent under a

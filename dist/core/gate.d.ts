@@ -138,8 +138,9 @@ export interface GateOptions {
      * it, an email sign-in works like a share link: the session its link or code mints names its row (`src`), and is
      * re-joined to it on every request, so `revokeSignIn` (or the person signing out) ends that session, and only that
      * one. A session naming a row is refused by a gate without this, or once the row is gone: keep rows at least as long
-     * as sessions last. Needs `migrations/0010_pending_auth_revoked.sql`. Retained mode doesn't use it yet: its logins
-     * don't name their sign-in.
+     * as sessions last. Needs `migrations/0010_pending_auth_revoked.sql`. In retained mode a login names its sign-in
+     * the same way (`retained_sessions.src`, `migrations/0011_retained_sessions_src.sql`), and signing out of it, or
+     * removing it from the browser, revokes the sign-in.
      */
     emailSignIns?: PendingAuthStore;
 }

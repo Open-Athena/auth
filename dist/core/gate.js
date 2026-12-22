@@ -145,6 +145,7 @@ export function createGate(opts) {
             sessionTtlS,
             resolve: (req, claims, nowS, o) => resolveClaims(req, claims, nowS, o),
             grantById: id => store.byId(id),
+            emailSignIns,
         })
         : null;
     const log = (event) => audit.log(event);
@@ -469,8 +470,8 @@ export function createGate(opts) {
             await logWithRequest(req, { event: 'deny', sessionSub: emailSub(email), reason: 'not-allowed' }, nowS);
             return null;
         }
-        // Retained mode adds the login to this browser and selects it, keeping its others. Otherwise an email sign-in's
-        // session names its row, when the gate keeps them, so it can be revoked.
+        // Retained mode adds the login to this browser and selects it, keeping its others. Either way an email sign-in's
+        // session (or login) names its row, when the gate keeps them, so it can be revoked.
         const src = emailSignIns && proof ? proof.pendingId : undefined;
         const cookies = retained
             ? await retained.signIn(req, email, nowMs, proof)
