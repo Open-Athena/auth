@@ -39,4 +39,4 @@ Store the E.164 number for display to its owner and admins, plus an HMAC of it f
 - An email-only app policy refuses a phone session.
 - Spend cap reached: `start` refuses and an alert fires.
 
-[verified-actions]: verified-actions.md
+[verified-actions]: done/verified-actions.md

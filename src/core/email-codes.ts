@@ -20,6 +20,13 @@
  * `emailSignIns`, the gate keeps the row as the session's: revoking it
  * (`gate.revokeSignIn`) ends that session, as revoking a share link ends its.
  *
+ * A sign-in can also finish something the visitor started before verifying (a staged draft, a queued download): `start`
+ * takes the app's `ref`, an opaque key into its own storage, and the page the link lands on (`next`). The link lands
+ * there with `?signin=<id>`, and `gate.consumeRef` hands the ref back once, to the session that sign-in minted, and only
+ * in the browser that asked for it: a sign-in finished anywhere else voids its ref, so nobody can stage an action for
+ * someone else's inbox to complete. The code endpoint must be under the link's directory, as the reference mount has
+ * it, for a typed code to show it's that browser.
+ *
  * These are mountable handlers (`({ request }) => Response`), the same shape as
  * the OIDC adapter's `oidcStart`/`oidcCallback`, so a consumer wires them as
  * Functions at whatever paths it likes.
@@ -30,7 +37,7 @@ import type { Gate } from './gate.js'
 import { RetainedLoginError } from './retained.js'
 import type { SendEmail } from './email.js'
 import { safeNext } from './next.js'
-import { clearCookie, isSecureRequest, readCookie, sessionCookie } from './session.js'
+import { isSecureRequest, readCookie, sessionCookie } from './session.js'
 import type { PendingAuthStore } from './store.js'
 import { generateId, generateToken, hashToken } from './tokens.js'
 
@@ -50,6 +57,12 @@ export interface PendingAuth {
   binderHash?: string | null
   /** When the sign-in was revoked (`gate.revokeSignIn`, or signing out): its session ends, and an unused link is spent. */
   revokedAt?: number | null
+  /** The app's key to what it staged for this sign-in to finish (`start`'s `ref`), handed back once by `gate.consumeRef`. */
+  ref?: string | null
+  /** Where the link lands (`start`'s `next`), ahead of the link's own `next`. */
+  next?: string | null
+  /** When the ref was handed to the app, or voided because the sign-in finished in another browser. */
+  refSpentAt?: number | null
 }
 
 export interface EmailCodeOptions {
@@ -100,6 +113,22 @@ interface StartResult {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const enc = new TextEncoder()
+/** The longest `ref` `start` takes, in UTF-8 bytes. */
+export const MAX_REF_BYTES = 256
+/** A binder `start` gave (`generateToken`'s shape): one the browser already holds is kept. */
+const BINDER_RE = /^[\w-]{32}$/
+const ORIGIN = 'https://same-origin.invalid'
+
+/** `next` (already a safe local path) with `?signin=<id>`, for the page that finishes a staged action. */
+function withSignIn(next: string, id: string): string {
+  const url = new URL(next, ORIGIN)
+  url.searchParams.set('signin', id)
+  return url.pathname + url.search + url.hash
+}
+
+/** Where a live sign-in's link lands: its own `next` ahead of the link's, marked with its id when it carries a ref. */
+const landing = (row: PendingAuth, fallback: string): string =>
+  row.ref != null ? withSignIn(row.next ?? fallback, row.id) : (row.next ?? fallback)
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(data) + '\n', {
@@ -249,8 +278,6 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
     const path = binderName.startsWith('__Host-') ? '/' : link.slice(0, link.lastIndexOf('/') + 1) || '/'
     return { name: binderName, ttlS, secure: isSecureRequest(req), path }
   }
-  /** The binder's `Set-Cookie` to clear it, when the request carried one. */
-  const clearBinder = (req: Request): string[] => (readCookie(req, binderName) === null ? [] : [clearCookie(binderOpts(req))])
 
   /**
    * Begin a sign-in: mail a link + code to `email`, but only if the gate would
@@ -272,17 +299,27 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
     request: Request
     waitUntil?: (p: Promise<unknown>) => void
   }): Promise<Response> {
-    const body = (await request.json().catch(() => ({}))) as { email?: unknown }
+    const body = (await request.json().catch(() => ({}))) as { email?: unknown; ref?: unknown; next?: unknown }
     const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
     // A malformed address is a client error, not an allowlist signal, so it may
-    // answer differently.
+    // answer differently. So is a bad `ref`: it's the app's, not the address's.
     if (!EMAIL_RE.test(email)) return json({ status: 'invalid-email' }, 400)
+    const ref = body.ref ?? null
+    if (ref !== null && (typeof ref !== 'string' || !ref || enc.encode(ref).length > MAX_REF_BYTES)) {
+      return json({ status: 'invalid-ref' }, 400)
+    }
+    if (ref !== null && !(gate.emailSignIns && store.spendRef)) {
+      throw new TypeError("emailCodeAuth: a `ref` needs the gate's `emailSignIns`, and a store with `spendRef`")
+    }
+    const next = typeof body.next === 'string' ? safeNext(body.next, defaultNext) : null
 
     const nowS = sec(nowMs())
     const constant: StartResult = { status: 'sent', id: generateId() }
     const { ipHash } = await requestMeta(request, gate.secret)
-    // Every answer binds this browser, admitted or not, so the cookie isn't an allowlist oracle either.
-    const binder = generateToken()
+    // Every answer binds this browser, admitted or not, so the cookie isn't an allowlist oracle either. A browser keeps
+    // its binder across the sign-ins it asks for, so each of their links still signs in at once there.
+    const held = readCookie(request, binderName)
+    const binder = held !== null && BINDER_RE.test(held) ? held : generateToken()
     const sent = (): Response => json(constant, 200, { 'set-cookie': sessionCookie(binder, binderOpts(request)) })
 
     const recent = await store.countSince(email, nowS - windowS)
@@ -308,6 +345,8 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
       attempts: 0,
       ipHash,
       binderHash: await hashToken(binder),
+      ref,
+      next,
     }
     await store.insert(row)
 
@@ -357,7 +396,7 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
     const tokenHash = token ? await hashToken(token) : ''
     const found = token ? await store.byTokenHash(tokenHash) : null
     const row = usable(found, nowS)
-    const pages = linkPages(request, next)
+    const pages = linkPages(request, row ? landing(row, next) : next)
     if (!row) return pages.dead(found?.email ?? '')
 
     const scanner = mailScanner(request, { previewBots: gate.previewBots, networks: scannerNetworks })
@@ -365,8 +404,7 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
       await gate.logPreview(request, row.email, scanner, nowMs())
       return pages.notHere(row.id)
     }
-    const binder = readCookie(request, binderName)
-    const bound = binder !== null && !!row.binderHash && (await hashToken(binder)) === row.binderHash
+    const bound = await asked(request, row)
     if (request.method !== 'POST' && !bound) return pages.confirm()
 
     if (!gate.retained && !(await store.consume(row.id, sec(nowMs())))) return pages.dead(row.email)
@@ -387,9 +425,24 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
         headers: { location: `${defaultNext}?denied=${encodeURIComponent(row.email)}`, 'cache-control': 'no-store' },
       })
     }
-    const headers = new Headers({ location: next, 'cache-control': 'no-store' })
-    for (const c of [...signedIn.cookies, ...clearBinder(request)]) headers.append('set-cookie', c)
+    await settleRef(row, bound)
+    const headers = new Headers({ location: landing(row, next), 'cache-control': 'no-store' })
+    for (const c of signedIn.cookies) headers.append('set-cookie', c)
     return new Response(null, { status: 302, headers })
+  }
+
+  /** Whether `request` comes from the browser that asked for this sign-in: it holds the binder `start` gave it. */
+  async function asked(request: Request, row: PendingAuth): Promise<boolean> {
+    const binder = readCookie(request, binderName)
+    return binder !== null && !!row.binderHash && (await hashToken(binder)) === row.binderHash
+  }
+
+  /**
+   * A ref goes only to the browser that asked: a sign-in finished anywhere else spends it unclaimed, so an action staged
+   * against someone else's address can't be completed by their opening the mail.
+   */
+  async function settleRef(row: PendingAuth, bound: boolean): Promise<void> {
+    if (row.ref != null && !bound) await store.spendRef?.(row.id, sec(nowMs()))
   }
 
   /** The pages a link shows when it doesn't sign in at once. */
@@ -467,8 +520,9 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
       return json({ ok: false, error: e.code }, e.status)
     }
     if (!signedIn) return json({ ok: false }, 403)
+    await settleRef(row, await asked(request, row))
     const res = json({ ok: true }, 200)
-    for (const c of [...signedIn.cookies, ...clearBinder(request)]) res.headers.append('set-cookie', c)
+    for (const c of signedIn.cookies) res.headers.append('set-cookie', c)
     return res
   }
 

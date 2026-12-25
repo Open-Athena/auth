@@ -211,6 +211,8 @@ export interface AuthenticationResult {
    * failure; 0 for a cookie minted before sessions carried `iat`.
    */
   issuedAt: number | null
+  /** The email sign-in the session came from (its `src`), when the gate keeps them (`emailSignIns`); else null. */
+  signInId: string | null
 }
 
 /** Why a grant was refused — checked in the order an admin would explain it. */
@@ -507,10 +509,10 @@ export function createGate(opts: GateOptions) {
   ): Promise<AuthenticationResult> {
     const nowS = sec(nowMs)
     let credential: AuthenticationResult['credential'] = 'none'
-    const failed = (reason: SessionLossReason | null): AuthenticationResult => ({ auth: null, reason, credential, issuedAt: null })
-    const afterAuth = async (auth: Auth, issuedAt: number | null): Promise<AuthenticationResult> => {
+    const failed = (reason: SessionLossReason | null): AuthenticationResult => ({ auth: null, reason, credential, issuedAt: null, signInId: null })
+    const afterAuth = async (auth: Auth, issuedAt: number | null, signInId: string | null = null): Promise<AuthenticationResult> => {
       if (logViews && shouldLogView) await logView(req, auth, nowS)
-      return { auth, reason: null, credential, issuedAt }
+      return { auth, reason: null, credential, issuedAt, signInId }
     }
     const url = new URL(req.url)
     const bearer = req.headers.get('Authorization')?.match(/^Bearer(?:\s+(.*))?$/i)
@@ -547,7 +549,7 @@ export function createGate(opts: GateOptions) {
       const r = await retained.authenticate(req, nowMs, shouldLogView)
       if (r !== 'absent') {
         credential = 'cookie'
-        return r.auth ? await afterAuth(r.auth, r.issuedAt) : failed(r.reason)
+        return r.auth ? await afterAuth(r.auth, r.issuedAt, r.signInId) : failed(r.reason)
       }
     }
 
@@ -557,7 +559,7 @@ export function createGate(opts: GateOptions) {
     const inspected = await inspectSessionClaims(cookie, secret, nowMs)
     if (!inspected.ok) return failed(inspected.reason)
     const r = await resolveClaims(req, inspected.claims, nowS, { quiet: false })
-    return r.auth ? await afterAuth(r.auth, inspected.claims.iat) : failed(r.reason)
+    return r.auth ? await afterAuth(r.auth, inspected.claims.iat, inspected.claims.src ?? null) : failed(r.reason)
   }
 
   /**
@@ -1124,6 +1126,20 @@ export function createGate(opts: GateOptions) {
    * log's `signin` event gives (`reason`: `link:<id>` or `code:<id>`). False if there's no such sign-in or it was
    * already revoked. Needs `emailSignIns`.
    */
+  /**
+   * The `ref` an email sign-in was started with (`emailCodeAuth`'s `start`), handed back once, for finishing what the
+   * visitor staged before verifying. Only to the session that sign-in minted, and only if it finished in the browser
+   * that asked for it (a sign-in finished elsewhere voids its ref); null for a second call, a revoked sign-in, any
+   * other session, or a share link. Needs `emailSignIns`.
+   */
+  async function consumeRef(req: Request, signInId: string, nowMs = Date.now()): Promise<{ ref: string } | null> {
+    if (!emailSignIns?.spendRef) throw new Error('consumeRef: the gate has no `emailSignIns` store that keeps refs')
+    const r = await authenticateResult(req, nowMs, { logView: false })
+    if (!r.auth || r.signInId !== signInId) return null
+    const ref = await emailSignIns.spendRef(signInId, sec(nowMs))
+    return ref === null ? null : { ref }
+  }
+
   async function revokeSignIn(id: string, nowMs = Date.now()): Promise<boolean> {
     if (!emailSignIns) throw new Error('revokeSignIn: the gate has no `emailSignIns` store')
     const nowS = sec(nowMs)
@@ -1517,6 +1533,7 @@ export function createGate(opts: GateOptions) {
     mint,
     revoke,
     revokeSignIn,
+    consumeRef,
     /** The email sign-ins (`emailSignIns`), or undefined when the gate doesn't keep them. */
     emailSignIns,
     rotate,

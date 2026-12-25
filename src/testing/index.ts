@@ -245,6 +245,12 @@ export function memoryPendingAuthStore(): MemoryPendingAuthStore {
       row.consumedAt ??= nowS
       return { ...row }
     },
+    async spendRef(id, nowS) {
+      const row = rows.get(id)
+      if (!row || row.ref == null || (row.refSpentAt ?? null) !== null || (row.revokedAt ?? null) !== null) return null
+      row.refSpentAt = nowS
+      return row.ref
+    },
     async bumpAttempts(id) {
       const row = rows.get(id)
       if (!row) return 0

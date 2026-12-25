@@ -15,6 +15,7 @@ import type { RetainedLimits } from '../src/core/retained-store.js'
 import { SELECTION_CONTEXT_HEADER } from '../src/core/selection-context.js'
 import { emailSub, signSession } from '../src/core/session.js'
 import type { PendingAuthStore } from '../src/core/store.js'
+import { Browser, setCookies } from './browser-jar.js'
 import { testDbRaw } from './d1-shim.js'
 
 const SECRET = 'test-secret-0123456789abcdef'
@@ -28,27 +29,6 @@ const LIMITS: RetainedLimits = {
   sessions: 4, pending: 2, gateBrowserSets: 50, gatePending: 50,
   browserTtlS: 30 * 86400, pendingTtlS: 600, retryTtlS: 86400, defaultSessionTtlS: 3600,
 }
-
-/** A browser: a cookie jar that follows `Set-Cookie`. */
-class Browser {
-  jar = new Map<string, string>()
-  constructor(cookies: Record<string, string> = {}) {
-    for (const [k, v] of Object.entries(cookies)) this.jar.set(k, v)
-  }
-  header(): string {
-    return [...this.jar].map(([k, v]) => `${k}=${v}`).join('; ')
-  }
-  take(cookies: string[]) {
-    for (const c of cookies) {
-      const [pair, ...attrs] = c.split(';')
-      const [name, ...v] = pair!.split('=')
-      const value = v.join('=')
-      if (attrs.some(a => a.trim() === 'Max-Age=0') || value === '') this.jar.delete(name!.trim())
-      else this.jar.set(name!.trim(), value)
-    }
-  }
-}
-const setCookies = (res: Response): string[] => (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie()
 
 let raw: ReturnType<typeof testDbRaw>['raw']
 let sent: EmailMessage[]

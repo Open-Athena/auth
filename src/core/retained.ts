@@ -268,9 +268,9 @@ export function retainedMode(opts: RetainedOptions, deps: Deps) {
       if (readCookie(req, handleCookie) === null) return 'absent' as const
       const nowS = sec(nowMs)
       const h = await held(req, nowS)
-      if (!h) return { auth: null, reason: 'invalid' as const, issuedAt: null }
+      if (!h) return { auth: null, reason: 'invalid' as const, issuedAt: null, signInId: null }
       const { auth, reason, session } = await active(h, req, nowS, { quiet: false, logView })
-      return { auth, reason, issuedAt: session?.issuedAt ?? null }
+      return { auth, reason, issuedAt: session?.issuedAt ?? null, signInId: auth ? (session?.src ?? null) : null }
     },
 
     /** The serialized selection context for this request's set, or null without one. */

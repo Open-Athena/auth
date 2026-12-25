@@ -221,13 +221,12 @@ describe('start — binds the browser that asked', () => {
 })
 
 describe('verifyLink — opened in the browser that asked', () => {
-  it('signs in at once, clears the binder, and redirects to next', async () => {
+  it('signs in at once, keeps the binder for its other sign-ins, and redirects to next', async () => {
     const cookie = binderOf(await startReq(ALLOWED))
     const { token } = delivered(ALLOWED)
     const res = await verifyLinkReq(token, { cookie })
     expect([res.status, res.headers.get('location')]).toEqual([302, '/reports'])
-    expect(setCookies(res).map(c => c.split('=')[0])).toEqual(['oa_auth', 'oa_auth_pending'])
-    expect(setCookies(res)[1]).toBe('oa_auth_pending=; HttpOnly; Secure; SameSite=Lax; Path=/auth/email/; Max-Age=0')
+    expect(setCookies(res).map(c => c.split('=')[0])).toEqual(['oa_auth'])
     expect([...store.rows.values()].map(r => r.consumedAt)).toEqual([NOW / 1000])
   })
 

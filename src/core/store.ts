@@ -139,6 +139,12 @@ export interface PendingAuthStore {
    * next request (see `GateOptions.emailSignIns`).
    */
   revoke(id: string, nowS: number): Promise<PendingAuth | null>
+  /**
+   * Spend the sign-in's `ref`: stamp `refSpentAt` iff it has a ref, the ref is unspent and the sign-in isn't revoked.
+   * Returns the ref when this call spent it, else null: the single-use guarantee behind `gate.consumeRef`. Optional; a
+   * store without it can't take a `ref` at `start`.
+   */
+  spendRef?(id: string, nowS: number): Promise<string | null>
   /** Increment the wrong-guess counter; returns the new count. */
   bumpAttempts(id: string): Promise<number>
   /** Rate-limit support: rows created for this address at or after `sinceS`. */

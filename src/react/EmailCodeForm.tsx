@@ -7,8 +7,15 @@ export interface EmailCodeFormProps {
   startEndpoint?: string
   /** Where `POST {id, code}` mints the session. Default `/api/auth/email/code`. */
   verifyEndpoint?: string
-  /** Called after the code verifies — refetch `useWhoami` so the wall drops. */
-  onSignedIn?: () => void
+  /**
+   * Called after the code verifies, with the sign-in's id: refetch `useWhoami` so the wall drops, and, for a staged
+   * action, have the app finish it (`gate.consumeRef(req, signInId)`).
+   */
+  onSignedIn?: (signInId: string) => void
+  /** The app's key to an action staged for this sign-in to finish (see `gate.consumeRef`). */
+  signInRef?: string
+  /** Where the emailed link lands; it adds `?signin=<id>` when there's a `signInRef`. */
+  next?: string
   /** Pre-fill the address (e.g. a Google-verified one after a denied redirect). */
   defaultEmail?: string
   classNames?: Partial<Record<'form' | 'field' | 'label' | 'input' | 'button' | 'message' | 'back', string>>
@@ -33,6 +40,8 @@ export function EmailCodeForm({
   startEndpoint = '/api/auth/email/start',
   verifyEndpoint = '/api/auth/email/code',
   onSignedIn,
+  signInRef,
+  next,
   defaultEmail = '',
   classNames = {},
   labels = {},
@@ -53,7 +62,7 @@ export function EmailCodeForm({
         method: 'POST',
         credentials: 'include',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email: addr }),
+        body: JSON.stringify({ email: addr, ...(signInRef !== undefined ? { ref: signInRef } : {}), ...(next !== undefined ? { next } : {}) }),
       })
       const parsed = (await res.json().catch(() => ({}))) as { status?: string; id?: string }
       // The response is constant for allowed and not-allowed addresses; either
@@ -83,7 +92,7 @@ export function EmailCodeForm({
       })
       const parsed = (await res.json().catch(() => ({}))) as { ok?: boolean }
       if (res.ok && parsed.ok) {
-        onSignedIn?.()
+        onSignedIn?.(id)
       } else {
         // Wrong or expired code: stay on the step so it can be retyped.
         setState('code')
