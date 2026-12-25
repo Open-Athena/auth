@@ -12,7 +12,7 @@ import { useState } from 'react';
  * so this form can't be used to probe the allowlist; a genuinely-not-allowed
  * person simply never receives a code and uses request-access instead.
  */
-export function EmailCodeForm({ startEndpoint = '/api/auth/email/start', verifyEndpoint = '/api/auth/email/code', onSignedIn, defaultEmail = '', classNames = {}, labels = {}, sentHint = email => `Enter the code we emailed to ${email}, or open the link in that email.`, }) {
+export function EmailCodeForm({ startEndpoint = '/api/auth/email/start', verifyEndpoint = '/api/auth/email/code', onSignedIn, signInRef, next, defaultEmail = '', classNames = {}, labels = {}, sentHint = email => `Enter the code we emailed to ${email}, or open the link in that email.`, }) {
     const [state, setState] = useState('email');
     const [email, setEmail] = useState(defaultEmail);
     const [id, setId] = useState('');
@@ -28,7 +28,7 @@ export function EmailCodeForm({ startEndpoint = '/api/auth/email/start', verifyE
                 method: 'POST',
                 credentials: 'include',
                 headers: { 'content-type': 'application/json' },
-                body: JSON.stringify({ email: addr }),
+                body: JSON.stringify({ email: addr, ...(signInRef !== undefined ? { ref: signInRef } : {}), ...(next !== undefined ? { next } : {}) }),
             });
             const parsed = (await res.json().catch(() => ({})));
             // The response is constant for allowed and not-allowed addresses; either
@@ -60,7 +60,7 @@ export function EmailCodeForm({ startEndpoint = '/api/auth/email/start', verifyE
             });
             const parsed = (await res.json().catch(() => ({})));
             if (res.ok && parsed.ok) {
-                onSignedIn?.();
+                onSignedIn?.(id);
             }
             else {
                 // Wrong or expired code: stay on the step so it can be retyped.

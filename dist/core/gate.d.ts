@@ -155,6 +155,8 @@ export interface AuthenticationResult {
      * failure; 0 for a cookie minted before sessions carried `iat`.
      */
     issuedAt: number | null;
+    /** The email sign-in the session came from (its `src`), when the gate keeps them (`emailSignIns`); else null. */
+    signInId: string | null;
 }
 export type RequestAccessResult = 
 /** Policy matched: a grant was minted and handed to `notify` immediately. */
@@ -330,6 +332,7 @@ export declare function createGate(opts: GateOptions): {
             auth: Auth | null;
             reason: SessionLossReason | null;
             issuedAt: number | null;
+            signInId: string | null;
         }>;
         selection(req: Request, nowMs: number): Promise<string | null>;
         signIn(req: Request, email: string, nowMs: number, proof?: EmailProof): Promise<string[]>;
@@ -362,6 +365,9 @@ export declare function createGate(opts: GateOptions): {
     mint: (draft: NewGrant, nowMs?: number) => Promise<MintResult>;
     revoke: (id: string, nowMs?: number) => Promise<boolean>;
     revokeSignIn: (id: string, nowMs?: number) => Promise<boolean>;
+    consumeRef: (req: Request, signInId: string, nowMs?: number) => Promise<{
+        ref: string;
+    } | null>;
     /** The email sign-ins (`emailSignIns`), or undefined when the gate doesn't keep them. */
     emailSignIns: PendingAuthStore | undefined;
     rotate: (id: string, { endSessions, keepToken }?: {
