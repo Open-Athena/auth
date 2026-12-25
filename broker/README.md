@@ -2,7 +2,7 @@
 
 OA's sign-in broker: an OIDC provider ([`@open-athena/auth/provider`]) for OA's own apps, so signing in at one of them signs you in at the next with no page in between ([`specs/cross-service-sso.md`]).
 
-- The only way in is Google, and only for Workspace accounts at `WORKSPACE_DOMAIN` (`openathena.ai`): the id_token's `hd` must match, so a consumer Google account using an OA address is refused.
+- The only way in is Google, and only for Workspace accounts at `WORKSPACE_DOMAIN` (`openathena.ai`): the id_token's `hd` must match, so a consumer Google account using an OA address is refused. With `WORKSPACE_DOMAIN = "*"` the broker is open: any Google account with a verified email signs in, and each app decides what that person may do ([`specs/open-broker.md`]). Unset or blank, the broker refuses every request rather than opening.
 - One person per browser. Choosing a different Google account uses Google's chooser (`prompt=select_account`). Forced reauthentication (`prompt=login` or `max_age`) currently fails closed because verified authentication freshness is not available.
 - Apps are registered in D1, at [`/admin`](#registering-an-app) or with [`scripts/oa-client.mjs`]. No deploy needed.
 - A Cloudflare Worker with its own D1 database (`oa-login`) and the `login.oa.dev` custom domain (`wrangler.toml`; deploying creates the DNS record).
@@ -33,7 +33,7 @@ direnv exec . scripts/oa-client.mjs create my-app --name 'My app' --callback htt
 
 For delegated agent registration, use the optional [client-management API][management] instead of giving an agent a Cloudflare token or D1 access. It has expiring capabilities restricted to exact clients, callbacks and actions, retry-safe hash-only create, and compare-and-swap rotation. The API is disabled by default and generates no plaintext secrets. The new `scripts/provision-pages-client.mjs` is an operator bootstrap helper for direct Pages secret placement, with a hash-only recovery receipt; it does not deploy either app.
 
-- Both accept only https callbacks under `CLIENT_REDIRECT_DOMAIN` (`oa.dev`), or loopback. Anything else goes in [`src/clients.ts`], which is a reviewed change. That limit is what stands between a stolen admin session and sending sign-ins somewhere else.
+- Both accept only https callbacks under `CLIENT_REDIRECT_DOMAIN` (`oa.dev`; several domains are comma-separated), or loopback. Anything else goes in [`src/clients.ts`], which is a reviewed change. That limit is what stands between a stolen admin session and sending sign-ins somewhere else.
 - **PR previews:** `/admin` can make a *preview client* (a box on the create form, fixed once made). Its callbacks may include `https://*.<project>.pages.dev/<path>`, matching any one-label branch host, for hosts listed in `PREVIEW_HOST_SUFFIXES` in `wrangler.toml`. Adding a host is a reviewed deploy. Sign-in to a preview always takes one click per host on a page here naming it, remembered for 7 days unless the client says otherwise (`scripts/oa-client.mjs set-consent-ttl <id> --days N`: up to 30, 0 asks at every sign-in; `--clear` goes back to 7). Use a separate client from the app's production one, with its secret only in the Pages project's Preview environment. `scripts/oa-client.mjs create <id> --preview` does the same from a terminal; the management API refuses patterns.
 - `/admin` is for `ADMIN_EMAILS`. The CLI is for whoever holds the Cloudflare token.
 - Disabling takes effect on the app's next request. Rotating breaks sign-in until the app has the new secret.
@@ -81,10 +81,11 @@ pnpm run deploy   # not `pnpm deploy`: that's pnpm's own command
 
 Another org runs its own broker from the same code by changing `wrangler.toml`: `name`, `account_id`, the route, the D1 database, and `[vars]` (`ORG_NAME`, which the pages name, `WORKSPACE_DOMAIN`, `ADMIN_EMAILS`, `CLIENT_REDIRECT_DOMAIN`, `PREVIEW_HOST_SUFFIXES`). The scripts read those too: `oa-wrangler.sh` the account, `oa-client.mjs` the callback domain and preview hosts, and both reach D1 by its binding (`DB`) rather than its name.
 
-The Google client is a "Web application" OAuth client in an OA GCP project, with redirect URI `https://login.oa.dev/auth/google/callback` (`../scripts/provision-oauth-client.mjs` walks the console step). Its consent screen should be "Internal" to the Workspace.
+The Google client is a "Web application" OAuth client in an OA GCP project, with redirect URI `https://login.oa.dev/auth/google/callback` (`../scripts/provision-oauth-client.mjs` walks the console step). Its consent screen should be "Internal" to the Workspace. An open broker's must be "External" and published ("In production"): while it's "Testing", only listed test users can sign in. `openid email profile` need no Google verification.
 
 [`@open-athena/auth/provider`]: ../specs/oidc-provider.md
 [`specs/cross-service-sso.md`]: ../specs/cross-service-sso.md
+[`specs/open-broker.md`]: ../specs/open-broker.md
 [`specs/done/broker-picture-claim.md`]: ../specs/done/broker-picture-claim.md
 [`src/clients.ts`]: src/clients.ts
 [`scripts/oa-client.mjs`]: scripts/oa-client.mjs

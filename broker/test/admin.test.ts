@@ -470,8 +470,9 @@ describe('oa-client.mjs', () => {
   it("reads where callbacks may point from wrangler.toml, as /admin has it", () => {
     expect([
       redirectDomains('[vars]\nCLIENT_REDIRECT_DOMAIN = "HCCS.dev"\n'),
+      redirectDomains('[vars]\nCLIENT_REDIRECT_DOMAIN = "rbw.sh, RunsAsCoded.com"\n'),
       redirectDomains(readFileSync(new URL('../wrangler.toml', import.meta.url), 'utf8')),
-    ]).toEqual([['hccs.dev'], ['oa.dev']])
+    ]).toEqual([['hccs.dev'], ['rbw.sh', 'runsascoded.com'], ['oa.dev']])
     expect(() => redirectDomains('[vars]\n# CLIENT_REDIRECT_DOMAIN = "oa.dev"\n')).toThrow('wrangler.toml sets no CLIENT_REDIRECT_DOMAIN')
   })
 

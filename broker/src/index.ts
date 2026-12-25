@@ -3,8 +3,10 @@
  *
  * An OIDC provider (`@open-athena/auth/provider`) for OA's own apps, over a
  * gate whose only way in is Google, restricted to the Workspace domain (the
- * id_token's `hd`, not just the address). One person per browser: picking a
- * different Google account is Google's chooser (`prompt=select_account`).
+ * id_token's `hd`, not just the address), or, with `WORKSPACE_DOMAIN = "*"`,
+ * open to any verified Google account (`src/domains.ts`). One
+ * person per browser: picking a different Google account is Google's chooser
+ * (`prompt=select_account`).
  *
  *   /.well-known/openid-configuration, /oidc/*  the provider
  *   /signin?next=/oidc/authorize?…               where the provider sends someone to sign in
@@ -14,23 +16,25 @@
  *   /                                            who's signed in here; sign out
  *   /dev/signin                                  local dev only (`DEV_SIGNIN=1` and a loopback host)
  */
-import { createGate, domainPolicy, safeNext } from '@open-athena/auth'
+import { createGate, safeNext } from '@open-athena/auth'
 import { d1AuditSink, d1GrantStore, d1ProfileStore } from '@open-athena/auth/d1'
 import { oidcCallback, oidcStart } from '@open-athena/auth/oidc'
 import { clientLookup, clientManagementRoutes, githubPreviewPrs, managementTokenAuth, generateSigningKey, hashClientSecret, oidcProviderRoutes, type PreviewPrs, type SigningJwk } from '@open-athena/auth/provider'
 import { d1ClientRegistry, d1ProviderStore } from '@open-athena/auth/provider/d1'
 import { adminRoutes, parseAdmins } from './admin.js'
 import { clients } from './clients.js'
+import { brokerPolicy, googleRestriction, redirectDomainsOf, workspaceOf } from './domains.js'
 import { esc, pageFor, redirect } from './page.js'
 
 export interface Env {
   DB: D1Database
   /** Who runs this broker, as its pages name it: "<ORG_NAME> sign-in", "<ORG_NAME> apps sign you in through here". */
   ORG_NAME: string
+  /** Only this Google Workspace's accounts may sign in, or `*`: any Google account with a verified email (an open broker). Required. */
   WORKSPACE_DOMAIN: string
   /** Comma-separated: who may use `/admin`. */
   ADMIN_EMAILS?: string
-  /** Callbacks `/admin` accepts must be https under this (or loopback). */
+  /** Callbacks `/admin` accepts must be https under this (or loopback). Several: comma-separated. */
   CLIENT_REDIRECT_DOMAIN: string
   /** Comma-separated hosts a preview client's `https://*.<host>/<path>` callback may cover (e.g. `oa-gcs-usage.pages.dev`). */
   PREVIEW_HOST_SUFFIXES?: string
@@ -82,7 +86,7 @@ function config(env: Env, req: Request) {
     secret,
     // `__Host-` needs Secure, which a plain-http dev server can't set.
     cookieName: url.protocol === 'https:' ? '__Host-oa_login' : 'oa_login',
-    policy: domainPolicy([env.WORKSPACE_DOMAIN], [SCOPE]),
+    policy: brokerPolicy(workspaceOf(env.WORKSPACE_DOMAIN), SCOPE),
   })
   return { url, local, secret, key, gate }
 }
@@ -106,12 +110,14 @@ export default {
     const devSignin = local && env.DEV_SIGNIN === '1'
     const registry = d1ClientRegistry(env.DB)
     const admins = parseAdmins(env.ADMIN_EMAILS)
+    const workspace = workspaceOf(env.WORKSPACE_DOMAIN)
+    const redirectDomains = redirectDomainsOf(env.CLIENT_REDIRECT_DOMAIN)
     if (url.pathname === '/api/clients' || url.pathname.startsWith('/api/clients/')) {
       if (!env.CLIENT_MANAGEMENT_GRANTS) return Response.json({ error: 'not found' }, { status: 404, headers: { 'cache-control': 'no-store' } })
       let authorize: ReturnType<typeof managementTokenAuth>
       try { authorize = managementTokenAuth(JSON.parse(env.CLIENT_MANAGEMENT_GRANTS)) }
       catch { return Response.json({ error: 'client management unavailable' }, { status: 503, headers: { 'cache-control': 'no-store' } }) }
-      return (await clientManagementRoutes({ registry, authorize, redirectDomains: [env.CLIENT_REDIRECT_DOMAIN], reservedClientIds: clients.map(c => c.id) })(req))!
+      return (await clientManagementRoutes({ registry, authorize, redirectDomains, reservedClientIds: clients.map(c => c.id) })(req))!
     }
     const provider = oidcProviderRoutes({
       gate,
@@ -137,7 +143,7 @@ export default {
       registry,
       staticClients: clients,
       admins,
-      redirectDomains: [env.CLIENT_REDIRECT_DOMAIN],
+      redirectDomains,
       previewSuffixes: (env.PREVIEW_HOST_SUFFIXES ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
       signInPath: devSignin ? '/dev/signin?next=/admin' : '/auth/google/start?next=/admin',
     })(req)
@@ -145,13 +151,14 @@ export default {
 
     const google = (authParams: Record<string, string> = {}) => {
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return null
+      const restriction = googleRestriction(workspace)
       return {
         gate,
         clientId: env.GOOGLE_CLIENT_ID,
         clientSecret: env.GOOGLE_CLIENT_SECRET,
         redirectUri: `${issuer}/auth/google/callback`,
-        hostedDomain: env.WORKSPACE_DOMAIN,
-        authParams: { hd: env.WORKSPACE_DOMAIN, ...authParams },
+        hostedDomain: restriction.hostedDomain,
+        authParams: { ...restriction.authParams, ...authParams },
       }
     }
 
@@ -205,13 +212,13 @@ export default {
         if (req.method === 'POST') {
           const email = String((await req.formData()).get('email') ?? '').trim().toLowerCase()
           const r = await gate.signIn(email, req)
-          if (!r) return page('Refused', `<p>${esc(email)} isn't at ${esc(env.WORKSPACE_DOMAIN)}.</p>`, 403)
+          if (!r) return page('Refused', `<p>${esc(email)} ${workspace ? `isn't at ${esc(workspace)}` : 'was refused'}.</p>`, 403)
           return redirect(safe, r.cookies)
         }
         return page(
           'Dev sign-in',
           `<p class="muted">Local only: stands in for Google.</p>
-<form method="post"><p><input name="email" type="email" required placeholder="you@${esc(env.WORKSPACE_DOMAIN)}" autofocus></p>
+<form method="post"><p><input name="email" type="email" required placeholder="you@${esc(workspace ?? 'example.com')}" autofocus></p>
 <div class="actions"><button>Sign in</button></div></form>`,
         )
       }
@@ -219,7 +226,7 @@ export default {
         const auth = await gate.authenticate(req)
         const denied = url.searchParams.get('denied')
         const deniedNote = denied
-          ? `<p>${esc(denied)} can't sign in here: only ${esc(env.WORKSPACE_DOMAIN)} Workspace accounts can.</p>`
+          ? `<p>${esc(denied)} can't sign in here${workspace ? `: only ${esc(workspace)} Workspace accounts can` : ''}.</p>`
           : ''
         if (auth?.kind === 'sso') {
           return page(

@@ -84,11 +84,11 @@ export const setPreviewConsentTtlSql = (id, ttlS, old, actor, at) =>
     event(id, 'update', actor, at, JSON.stringify({ previewConsentTtlS: [old, ttlS] })),
   ].join('; ')
 
-/** Where callbacks may point: `wrangler.toml`'s `CLIENT_REDIRECT_DOMAIN`, as `/admin` has it. */
+/** Where callbacks may point: `wrangler.toml`'s `CLIENT_REDIRECT_DOMAIN` (one domain, or several comma-separated), as `/admin` has it. */
 export const redirectDomains = toml => {
-  const d = /^CLIENT_REDIRECT_DOMAIN\s*=\s*"([^"]+)"/m.exec(toml)?.[1]
-  if (!d) throw new Error('wrangler.toml sets no CLIENT_REDIRECT_DOMAIN')
-  return [d.trim().toLowerCase()]
+  const ds = (/^CLIENT_REDIRECT_DOMAIN\s*=\s*"([^"]*)"/m.exec(toml)?.[1] ?? '').split(',').map(s => s.trim().toLowerCase()).filter(Boolean)
+  if (!ds.length) throw new Error('wrangler.toml sets no CLIENT_REDIRECT_DOMAIN')
+  return ds
 }
 
 /** The hosts a preview client's pattern may cover: `wrangler.toml`'s `PREVIEW_HOST_SUFFIXES`, what the deployed broker has. */
