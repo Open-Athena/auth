@@ -190,11 +190,11 @@ export function createGate(opts) {
     { logView: shouldLogView = true } = {}) {
         const nowS = sec(nowMs);
         let credential = 'none';
-        const failed = (reason) => ({ auth: null, reason, credential, issuedAt: null });
-        const afterAuth = async (auth, issuedAt) => {
+        const failed = (reason) => ({ auth: null, reason, credential, issuedAt: null, signInId: null });
+        const afterAuth = async (auth, issuedAt, signInId = null) => {
             if (logViews && shouldLogView)
                 await logView(req, auth, nowS);
-            return { auth, reason: null, credential, issuedAt };
+            return { auth, reason: null, credential, issuedAt, signInId };
         };
         const url = new URL(req.url);
         const bearer = req.headers.get('Authorization')?.match(/^Bearer(?:\s+(.*))?$/i);
@@ -229,7 +229,7 @@ export function createGate(opts) {
             const r = await retained.authenticate(req, nowMs, shouldLogView);
             if (r !== 'absent') {
                 credential = 'cookie';
-                return r.auth ? await afterAuth(r.auth, r.issuedAt) : failed(r.reason);
+                return r.auth ? await afterAuth(r.auth, r.issuedAt, r.signInId) : failed(r.reason);
             }
         }
         const cookie = readCookie(req, cookieName);
@@ -240,7 +240,7 @@ export function createGate(opts) {
         if (!inspected.ok)
             return failed(inspected.reason);
         const r = await resolveClaims(req, inspected.claims, nowS, { quiet: false });
-        return r.auth ? await afterAuth(r.auth, inspected.claims.iat) : failed(r.reason);
+        return r.auth ? await afterAuth(r.auth, inspected.claims.iat, inspected.claims.src ?? null) : failed(r.reason);
     }
     /**
      * A session's principal → its live identity, or why it has none. Shared by
@@ -769,6 +769,21 @@ export function createGate(opts) {
      * log's `signin` event gives (`reason`: `link:<id>` or `code:<id>`). False if there's no such sign-in or it was
      * already revoked. Needs `emailSignIns`.
      */
+    /**
+     * The `ref` an email sign-in was started with (`emailCodeAuth`'s `start`), handed back once, for finishing what the
+     * visitor staged before verifying. Only to the session that sign-in minted, and only if it finished in the browser
+     * that asked for it (a sign-in finished elsewhere voids its ref); null for a second call, a revoked sign-in, any
+     * other session, or a share link. Needs `emailSignIns`.
+     */
+    async function consumeRef(req, signInId, nowMs = Date.now()) {
+        if (!emailSignIns?.spendRef)
+            throw new Error('consumeRef: the gate has no `emailSignIns` store that keeps refs');
+        const r = await authenticateResult(req, nowMs, { logView: false });
+        if (!r.auth || r.signInId !== signInId)
+            return null;
+        const ref = await emailSignIns.spendRef(signInId, sec(nowMs));
+        return ref === null ? null : { ref };
+    }
     async function revokeSignIn(id, nowMs = Date.now()) {
         if (!emailSignIns)
             throw new Error('revokeSignIn: the gate has no `emailSignIns` store');
@@ -1153,6 +1168,7 @@ export function createGate(opts) {
         mint,
         revoke,
         revokeSignIn,
+        consumeRef,
         /** The email sign-ins (`emailSignIns`), or undefined when the gate doesn't keep them. */
         emailSignIns,
         rotate,

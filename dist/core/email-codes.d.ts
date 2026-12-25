@@ -17,6 +17,12 @@ export interface PendingAuth {
     binderHash?: string | null;
     /** When the sign-in was revoked (`gate.revokeSignIn`, or signing out): its session ends, and an unused link is spent. */
     revokedAt?: number | null;
+    /** The app's key to what it staged for this sign-in to finish (`start`'s `ref`), handed back once by `gate.consumeRef`. */
+    ref?: string | null;
+    /** Where the link lands (`start`'s `next`), ahead of the link's own `next`. */
+    next?: string | null;
+    /** When the ref was handed to the app, or voided because the sign-in finished in another browser. */
+    refSpentAt?: number | null;
 }
 export interface EmailCodeOptions {
     gate: Gate;
@@ -63,6 +69,8 @@ export interface EmailCodeOptions {
     };
     nowMs?: () => number;
 }
+/** The longest `ref` `start` takes, in UTF-8 bytes. */
+export declare const MAX_REF_BYTES = 256;
 export declare function emailCodeAuth(opts: EmailCodeOptions): {
     start: ({ request, waitUntil, }: {
         request: Request;

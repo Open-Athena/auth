@@ -67,6 +67,7 @@ export declare function retainedMode(opts: RetainedOptions, deps: Deps): {
         auth: Auth | null;
         reason: import("./denial.js").SessionLossReason | null;
         issuedAt: number | null;
+        signInId: string | null;
     }>;
     /** The serialized selection context for this request's set, or null without one. */
     selection(req: Request, nowMs: number): Promise<string | null>;

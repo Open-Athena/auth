@@ -491,12 +491,15 @@ const toPendingAuth = (r) => ({
     ipHash: r.ip_hash,
     binderHash: r.binder_hash,
     revokedAt: r.revoked_at,
+    ref: r.ref ?? null,
+    next: r.next ?? null,
+    refSpentAt: r.ref_spent_at ?? null,
 });
 const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash, revoked_at`;
 export function d1PendingAuthStore(db) {
     const byId = async (id) => {
         const row = await db
-            .prepare(`SELECT ${PENDING_COLS} FROM pending_auth WHERE id = ?`)
+            .prepare(`SELECT * FROM pending_auth WHERE id = ?`)
             .bind(id)
             .first();
         return row ? toPendingAuth(row) : null;
@@ -505,16 +508,31 @@ export function d1PendingAuthStore(db) {
         byId,
         async byTokenHash(tokenHash) {
             const row = await db
-                .prepare(`SELECT ${PENDING_COLS} FROM pending_auth WHERE token_hash = ?`)
+                .prepare(`SELECT * FROM pending_auth WHERE token_hash = ?`)
                 .bind(tokenHash)
                 .first();
             return row ? toPendingAuth(row) : null;
         },
         async insert(row) {
+            // `ref` and `next` only when the sign-in has them, so a database without 0012 still takes every other sign-in.
+            const staged = row.ref != null || row.next != null;
+            const values = [
+                row.id,
+                row.email,
+                row.tokenHash,
+                row.codeHash,
+                row.createdAt,
+                row.expiresAt,
+                row.consumedAt,
+                row.attempts,
+                row.ipHash,
+                row.binderHash ?? null,
+                row.revokedAt ?? null,
+                ...(staged ? [row.ref ?? null, row.next ?? null] : []),
+            ];
             await db
-                .prepare(`INSERT INTO pending_auth (${PENDING_COLS})
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-                .bind(row.id, row.email, row.tokenHash, row.codeHash, row.createdAt, row.expiresAt, row.consumedAt, row.attempts, row.ipHash, row.binderHash ?? null, row.revokedAt ?? null)
+                .prepare(`INSERT INTO pending_auth (${PENDING_COLS}${staged ? ', ref, next' : ''}) VALUES (${values.map(() => '?').join(', ')})`)
+                .bind(...values)
                 .run();
         },
         async consume(id, nowS) {
@@ -532,6 +550,14 @@ export function d1PendingAuthStore(db) {
                 .bind(nowS, nowS, id)
                 .run();
             return res.meta.changes === 1 ? byId(id) : null;
+        },
+        async spendRef(id, nowS) {
+            // Guarded like `consume`: only the first caller stamps it, so a reload or a retry can't redo the app's action.
+            const res = await db
+                .prepare(`UPDATE pending_auth SET ref_spent_at = ? WHERE id = ? AND ref IS NOT NULL AND ref_spent_at IS NULL AND revoked_at IS NULL`)
+                .bind(nowS, id)
+                .run();
+            return res.meta.changes === 1 ? ((await byId(id))?.ref ?? null) : null;
         },
         async bumpAttempts(id) {
             await db.prepare(`UPDATE pending_auth SET attempts = attempts + 1 WHERE id = ?`).bind(id).run();

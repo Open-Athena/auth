@@ -5,8 +5,15 @@ export interface EmailCodeFormProps {
     startEndpoint?: string;
     /** Where `POST {id, code}` mints the session. Default `/api/auth/email/code`. */
     verifyEndpoint?: string;
-    /** Called after the code verifies — refetch `useWhoami` so the wall drops. */
-    onSignedIn?: () => void;
+    /**
+     * Called after the code verifies, with the sign-in's id: refetch `useWhoami` so the wall drops, and, for a staged
+     * action, have the app finish it (`gate.consumeRef(req, signInId)`).
+     */
+    onSignedIn?: (signInId: string) => void;
+    /** The app's key to an action staged for this sign-in to finish (see `gate.consumeRef`). */
+    signInRef?: string;
+    /** Where the emailed link lands; it adds `?signin=<id>` when there's a `signInRef`. */
+    next?: string;
     /** Pre-fill the address (e.g. a Google-verified one after a denied redirect). */
     defaultEmail?: string;
     classNames?: Partial<Record<'form' | 'field' | 'label' | 'input' | 'button' | 'message' | 'back', string>>;
@@ -26,4 +33,4 @@ export interface EmailCodeFormProps {
  * so this form can't be used to probe the allowlist; a genuinely-not-allowed
  * person simply never receives a code and uses request-access instead.
  */
-export declare function EmailCodeForm({ startEndpoint, verifyEndpoint, onSignedIn, defaultEmail, classNames, labels, sentHint, }: EmailCodeFormProps): import("react").JSX.Element;
+export declare function EmailCodeForm({ startEndpoint, verifyEndpoint, onSignedIn, signInRef, next, defaultEmail, classNames, labels, sentHint, }: EmailCodeFormProps): import("react").JSX.Element;
