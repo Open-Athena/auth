@@ -19,10 +19,19 @@ export interface SessionActivityOptions {
      * Optional app-specific conversion. Null drops an event; no arbitrary client fields are copied by default.
      * `receivedMs` is when the server received the batch, for `isErrorEvent`'s offline-failure rule.
      */
-    event?: (event: SlogEvent, receivedMs: number) => Pick<ActivityEvent, 'kind' | 'line' | 'path'> | null;
+    event?: (event: SlogEvent, receivedMs: number) => Pick<ActivityEvent, 'kind' | 'line' | 'path' | 'fp'> | null;
     /** An opaque fingerprint of the batch's client (hash the IP with a secret, plus the user agent); never a raw address. */
     client?: (input: StoredSession) => string | null | Promise<string | null>;
+    /** The site's own origin, for events' ids, their burst, and fingerprints. Default: the request's, which differs from
+     *  the public one behind a proxy or under `wrangler dev` (`http://`). */
+    origin?: string;
 }
+/**
+ * A client error's fingerprint: its kind, its message and its first frame in the app's own assets, with query strings,
+ * asset hashes, ids and line:column taken out, so the same failure in any visit, and after a redeploy, shares one. A
+ * failed request's is its method, status and path. 16 hex characters of a SHA-256.
+ */
+export declare function errorFingerprint(e: SlogEvent, origin: string): Promise<string>;
 /** Structurally compatible with sessionLogRoutes' onStored/onPurge; session retention remains independent. */
 export declare function sessionLogActivity(feed: ActivityFeed, options: SessionActivityOptions): {
     onStored(input: StoredSession): Promise<void>;

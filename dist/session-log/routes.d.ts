@@ -50,6 +50,16 @@ export interface SessionLogRoutesOptions {
     }) => void | Promise<void>;
     /** After each retention purge (purge your own derived tables at the same cutoff). */
     onPurge?: (cutoffS: number) => void | Promise<void>;
+    /**
+     * Log while the switch has never been set, with no end date (a public site's telemetry). An admin turning it off
+     * still turns it off. Default false: off until an admin turns it on.
+     */
+    onByDefault?: boolean;
+    /**
+     * Refuse a batch from a client that has sent too many (true: 429), before its body is read. Anonymous ingest has no
+     * other per-client limit: a batch is capped at `LIMITS.bodyBytes`, a session at `LIMITS.sessionEvents`.
+     */
+    throttle?: (req: Request, who: SessionLogWho) => boolean | Promise<boolean>;
     /** How long a read of the switch is trusted (default 60 s). */
     switchTtlMs?: number;
     /** Retention purge interval (default 1 h). */

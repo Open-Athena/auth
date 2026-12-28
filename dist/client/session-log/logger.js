@@ -8,6 +8,7 @@
  * returns its undo.
  */
 import { benignError, bodySummary, BUILTIN_FIELDS, LIMITS, TRUNC } from '../../core/session-log-shape.js';
+import { wasReported } from './reported.js';
 export { bodySummary };
 export const DEFAULT_ENDPOINT = '/api/session-log';
 export const FLUSH_MS = 10_000;
@@ -396,6 +397,9 @@ export function install(p, logger, opts = {}) {
     // Client exceptions and unhandled rejections.
     on(win, 'error', safe((e) => {
         const ee = e;
+        // Logged already, with its component stack (`rootErrorHandlers`).
+        if (wasReported(ee.error))
+            return;
         logger.log('error', {
             msg: tr(ee.message || errMsg(ee.error), TRUNC.msg),
             ...(ee.filename ? { src: tr(`${redact(ee.filename)}:${ee.lineno}:${ee.colno}`, TRUNC.url) } : {}),
@@ -410,7 +414,7 @@ export function install(p, logger, opts = {}) {
     const origError = con.error;
     let inError = false;
     con.error = (...a) => {
-        if (!inError) {
+        if (!inError && !a.some(wasReported)) {
             inError = true;
             try {
                 logger.log('console', { msg: tr(a.map(errMsg).join(' '), TRUNC.msg) });

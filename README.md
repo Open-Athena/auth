@@ -346,6 +346,10 @@ The `dist` branch only advances on a commit whose tests passed, and CI then inst
 
 Peer deps are all optional and only needed for what you use: `@cloudflare/workers-types` (types only), `react` + `@tanstack/react-query` for `/react`, and `vue` for `/vue`.
 
+## Public-Site Telemetry
+
+`/public-site` is the session log and the activity feed preset for a site with no sign-in: every visitor's page loads and client errors, kept in the site's D1 (`migrations/public-site/`, the two tracks in one directory), posted to Slack as one thread per visit, and readable on server-rendered admin pages behind the org's broker (`brokerAdmin`). Visitors are anonymous: a daily-salted hash of address and browser, never stored raw, named by city and browser. Errors are fingerprinted across visits and capped (10 visits per 24 h in full by default), Slack sends have a per-minute ceiling and a backlog notice, and ingest is limited per client. A bad config turns off what it affects and never the site. The client is `bootSessionLog` plus React 19's root error options (`rootErrorHandlers`). See [Public-Site Telemetry][public-site-telemetry] for the four adoption steps.
+
 ## Migrations
 
 `migrations/0001_init.sql` is the baseline schema, and `0002_access_log_location.sql` adds the log's location columns. A fresh database applies it (`wrangler d1 migrations apply` with `migrations_dir` pointed at the package's `migrations/`, as the demo does, or its content copied into your own sequence alongside your app's tables).
@@ -656,4 +660,5 @@ cd demo && pnpm dev    # the whole thing running, on :4187
 [clear-site-data]: https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Clear-Site-Data
 [conformance-evidence]: docs/conformance-results.md
 [activity-adoption]: docs/activity-adoption.md
+[public-site-telemetry]: docs/public-site-telemetry.md
 [thrds]: https://github.com/Open-Athena/thrds
