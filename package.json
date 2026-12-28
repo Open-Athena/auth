@@ -196,6 +196,6 @@
     }
   },
   "dependencies": {
-    "@open-athena/thrds": "github:Open-Athena/thrds#e880960ad299c0b1c50c6f7d9c81ee0c85e61c42"
+    "@open-athena/thrds": "github:Open-Athena/thrds#9d8261835b533d64636147486d1ffae777f8210b"
   }
 }

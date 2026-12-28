@@ -123,8 +123,17 @@ export type ActivityRecordResult =
 export interface ActivityThreadState {
   /** The channel the thread lives in. */
   channel?: string
-  parent?: { ts: string; hash: string }
-  slots: Record<string, { ts: string; hash: string }>
+  parent?: ActivityThreadState['slots'][string]
+  /** A `{ ts }` parent's ts, which thrds records; this feed's parent is a record (`parent`), so it leaves this unset. */
+  thread?: string
+  /** Where each reply lives, and a hash of what was last sent there (`""`: unknown, so the next send edits once). */
+  slots: Record<string, {
+    ts: string
+    hash: string
+    /** Attached files' ids and content hashes (thrds' `Msg.files`); this feed attaches none. */
+    files?: string[]
+    fileHashes?: string[]
+  }>
   /** `slot` null is the parent; `at` is epoch seconds. */
   pending?: { slot: string | null; hash: string; at: number }
 }
