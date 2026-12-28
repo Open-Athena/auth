@@ -75,6 +75,11 @@ export function slackActivitySink(options: SlackActivityOptions): ActivitySink {
   return {
     id: options.id,
     staffOnly: true,
+    async notice({ skipped, backlog, href }) {
+      const where = href ? `: ${SLACK_FMT.link(href, 'see them there')}` : ''
+      const text = `${skipped.toLocaleString('en-US')} ${skipped === 1 ? 'burst' : 'bursts'} not posted: more than ${backlog.toLocaleString('en-US')} were waiting${where}`
+      await sync(() => client.post({ text }))
+    },
     async send(burst, messageId, ctx) {
       const sender = await options.actorSender?.(burst.actor, burst) ?? null
       const asActor = sender !== null

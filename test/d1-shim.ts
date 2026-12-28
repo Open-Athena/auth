@@ -64,9 +64,10 @@ function applyDir(db: DatabaseSync, dir: string): void {
  * not listed, plus any optional `tracks` (subdirectories of `migrations/`,
  * e.g. `session-log`). `raw` is the underlying SQLite, for setup and checks.
  */
-export function testDbRaw(tracks: string[] = []): { db: D1Database; raw: DatabaseSync } {
+export function testDbRaw(tracks: string[] = [], o: { core?: boolean } = {}): { db: D1Database; raw: DatabaseSync } {
   const raw = new DatabaseSync(':memory:')
-  applyDir(raw, migrationsDir)
+  // `core: false`: the tracks alone, as a site applies a self-contained directory (`public-site`).
+  if (o.core !== false) applyDir(raw, migrationsDir)
   for (const t of tracks) applyDir(raw, `${migrationsDir}${t}/`)
   return { db: shim(raw), raw }
 }

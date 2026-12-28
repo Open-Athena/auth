@@ -67,6 +67,11 @@ export interface ActivityEvent {
    * record level: a service link's burst from a client it hasn't used before is notable.
    */
   client?: string
+  /**
+   * What makes two events the same failure, in any visit (`errorFingerprint` for errors). Kept only by a feed with
+   * `caps`, which posts one fingerprint's line in full in at most so many bursts per window.
+   */
+  fp?: string
 }
 
 export interface ActivityWrite extends ActivityEvent {
@@ -83,6 +88,44 @@ export interface ActivityLine {
   path: string | null
   sessionId: string | null
   notify: ActivityMode
+  /** The event's fingerprint, from a store with caps (else absent). */
+  fp?: string | null
+  /** Set for a send by a feed with `caps`: this line's fingerprint is past its cap, so it shows as a count. */
+  capped?: ActivityCapped
+}
+
+/** A capped line: how many other bursts had the same fingerprint within the window, and where to see them. */
+export interface ActivityCapped {
+  others: number
+  windowS: number
+  href: string | null
+}
+
+/**
+ * `activityFeed({ caps })`: one fingerprint (`ActivityEvent.fp`) posts its line in full in at most `perFingerprint`
+ * bursts per `windowS`, per sink, across all actors and sessions; past that a burst's line shows as a count, linked.
+ */
+export interface ActivityCaps {
+  /** Default 10. */
+  perFingerprint?: number
+  /** Default 24 h. */
+  windowS?: number
+  /** Per-kind overrides of `perFingerprint`. */
+  kinds?: Readonly<Record<string, number>>
+  /** Where a capped line links: every burst with that fingerprint, in your own admin UI. */
+  href?: (fp: string) => string | null
+}
+
+/**
+ * `activityFeed({ ceiling })`: at most `perMinute` sends (a thread's post or edit) per sink per minute. A burst over it
+ * stays pending for the next drain or the cron. With `backlog`, a flush that finds more than that many bursts waiting
+ * marks them all delivered with nothing posted, and posts one notice instead (`ActivitySink.notice`).
+ */
+export interface ActivityCeiling {
+  perMinute: number
+  backlog?: number
+  /** Where the notice links: the bursts, in your own admin UI. */
+  href?: string
 }
 
 export interface ActivityBurst {
@@ -181,6 +224,14 @@ export interface ActivityStore {
   checkpoint(burstId: string, sink: string, token: string, state: ActivityThreadState): Promise<boolean>
   /** Drop the claim after a failed send, count the failure, and refuse claims until `retryAtS`. */
   defer(burstId: string, sink: string, token: string, retryAtS: number): Promise<void>
+  /**
+   * Caps (`d1ActivityStore(db, { caps: true })`): give `burstId` one of the fingerprint's `limit` slots in this sink if
+   * one is free within the window (a burst that has one keeps it), and count the other bursts with that fingerprint in
+   * the window.
+   */
+  fpSlot?(fp: string, sink: string, burstId: string, nowS: number, windowS: number, limit: number): Promise<{ full: boolean; others: number }>
+  /** Ceiling: spend one of the sink's `perMinute` sends this minute; false when none is left. */
+  spend?(sink: string, nowS: number, perMinute: number): Promise<boolean>
   /** Bounded incremental purge by server receipt time; no remote messages are deleted. */
   purge(cutoffS: number, nowS: number, limit?: number): Promise<{ events: number; bursts: number; posts: number }>
 }
@@ -195,6 +246,8 @@ export interface ActivitySink {
    * replies too, keeping its progress in `ctx.state` and saving it with `ctx.put` as it goes.
    */
   send(burst: ActivityBurst, messageId: string | null, ctx?: ActivitySendContext): Promise<string>
+  /** One message in place of a skipped backlog (`ActivityCeiling.backlog`); a sink without it never skips one. */
+  notice?(n: { skipped: number; backlog: number; href: string | null }): Promise<void>
 }
 
 export interface ActivitySendContext {

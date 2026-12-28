@@ -58,6 +58,16 @@ export interface SessionLogRoutesOptions {
   onSwitch?: (e: { prior: SwitchRow | null; row: SwitchRow; req: Request }) => void | Promise<void>
   /** After each retention purge (purge your own derived tables at the same cutoff). */
   onPurge?: (cutoffS: number) => void | Promise<void>
+  /**
+   * Log while the switch has never been set, with no end date (a public site's telemetry). An admin turning it off
+   * still turns it off. Default false: off until an admin turns it on.
+   */
+  onByDefault?: boolean
+  /**
+   * Refuse a batch from a client that has sent too many (true: 429), before its body is read. Anonymous ingest has no
+   * other per-client limit: a batch is capped at `LIMITS.bodyBytes`, a session at `LIMITS.sessionEvents`.
+   */
+  throttle?: (req: Request, who: SessionLogWho) => boolean | Promise<boolean>
   /** How long a read of the switch is trusted (default 60 s). */
   switchTtlMs?: number
   /** Retention purge interval (default 1 h). */
@@ -95,10 +105,13 @@ export function sessionLogRoutes(opts: SessionLogRoutesOptions) {
     return cache.row
   }
 
+  /** The switch as it acts: a row that was never written is on with no end date where `onByDefault`. */
+  const untilOf = (row: SwitchRow | null): number | null => (row ? row.until_ms : opts.onByDefault ? FOREVER_MS : null)
+
   async function current(now: number): Promise<{ until: number | null; reason: string | null }> {
     const row = await readSwitch(now)
     if (row === 'missing') return { until: null, reason: 'not set up' }
-    return switchState(row?.until_ms ?? null, now)
+    return switchState(untilOf(row), now)
   }
 
   const later = (ctx: SessionLogCtx | undefined, p: Promise<unknown>): Promise<unknown> | null => {
@@ -141,6 +154,7 @@ export function sessionLogRoutes(opts: SessionLogRoutesOptions) {
     if (!isOn(await current(now))) return json({ error: 'session log is off' }, 503)
     const who = await identify(req)
     if (!who) return json({ error: 'unauthenticated' }, 401)
+    if (opts.throttle && (await opts.throttle(req, who))) return json({ error: 'too many batches from this client' }, 429, { 'retry-after': '60' })
     if (Number(req.headers.get('content-length') ?? 0) > LIMITS.bodyBytes) {
       return json({ error: `body over ${LIMITS.bodyBytes} bytes` }, 413)
     }
@@ -208,7 +222,7 @@ export function sessionLogRoutes(opts: SessionLogRoutesOptions) {
         NO_STORE,
       )
     }
-    const u = switchState(row?.until_ms ?? null, now)
+    const u = switchState(untilOf(row), now)
     return json(
       {
         enabled: isOn(u),

@@ -102,6 +102,11 @@ export function fmtGap(s: number): string {
   return `${Math.floor(h / 24)}d ${String(h % 24).padStart(2, '0')}h`
 }
 
+/** A cap's window: `24 h`, `90 min`. */
+export function fmtWindow(s: number): string {
+  return s % 3600 === 0 ? `${s / 3600} h` : `${Math.round(s / 60)} min`
+}
+
 const NOUNS: Record<string, [string, string]> = {
   view: ['page load', 'page loads'],
   nav: ['URL change', 'URL changes'],
@@ -218,9 +223,16 @@ export function renderKindLines(b: ActivityBurst, kind: string, o: { fmt: Activi
     // The line is (or mentions) its page: link the line, and don't name the page twice.
     const names = !!e.path && (e.line === null || e.line.includes(e.path))
     const where = e.path && !names ? ` on ${page ? fmt.link(page, e.path) : fmt.code(e.path)}` : ''
-    const body = names && page ? fmt.link(page, text) : fmt.esc(text)
     const time = session ? fmt.link(session, clock.hm(e.ts)) : clock.hm(e.ts)
-    return `• ${sid ? `${sessionTag(sid)} ` : ''}${time} ${body}${where}${n > 1 ? ` ×${fmtN(n)}` : ''}`
+    const lead = `• ${sid ? `${sessionTag(sid)} ` : ''}${time} `
+    if (e.capped) {
+      // Past its fingerprint's cap: the line as a count, linked to every burst that had it.
+      const { others, windowS, href } = e.capped
+      const also = `also in ${fmtN(others)} other ${others === 1 ? 'visit' : 'visits'} in ${fmtWindow(windowS)}`
+      return `${lead}${fmt.code(text.length > 200 ? `${text.slice(0, 199)}…` : text)}${n > 1 ? ` ×${fmtN(n)}` : ''} (${href ? fmt.link(href, also) : also})`
+    }
+    const body = names && page ? fmt.link(page, text) : fmt.esc(text)
+    return `${lead}${body}${where}${n > 1 ? ` ×${fmtN(n)}` : ''}`
   }
   const out = [fmt.bold(countText(kind, b.notifyCounts[kind] ?? events.length)), ...all.slice(0, max).map(item)]
   if (all.length > max) out.push(`+${fmtN(all.length - max)} more`)

@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, rw/one-tap-auto-select]
+    branches: [main, rw/one-tap-auto-select, hccs]
   pull_request:
 
 jobs:
@@ -33,7 +33,7 @@ jobs:
   # A pinned-but-broken SHA is the one failure mode this model has.
   dist:
     needs: test
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rw/one-tap-auto-select')
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/rw/one-tap-auto-select' || github.ref == 'refs/heads/hccs')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -43,7 +43,7 @@ jobs:
       - uses: ./.github/actions/npm-dist
         with:
           source_ref: ${{ github.sha }}
-          dist_branch: ${{ github.ref == 'refs/heads/main' && 'dist' || 'dist-one-tap-auto-select' }}
+          dist_branch: ${{ github.ref == 'refs/heads/main' && 'dist' || github.ref == 'refs/heads/hccs' && 'dist-hccs' || 'dist-one-tap-auto-select' }}
           node_version: '24'
           build_command: pnpm build
           # `exports` points at ./dist/*, so keep the directory rather than
@@ -75,4 +75,4 @@ jobs:
           node-version: 24
       - run: node scripts/verify-dist.mjs "$GITHUB_REPOSITORY" "$DIST_REF"
         env:
-          DIST_REF: ${{ github.ref == 'refs/heads/main' && 'dist' || 'dist-one-tap-auto-select' }}
+          DIST_REF: ${{ github.ref == 'refs/heads/main' && 'dist' || github.ref == 'refs/heads/hccs' && 'dist-hccs' || 'dist-one-tap-auto-select' }}

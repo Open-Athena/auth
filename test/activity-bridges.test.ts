@@ -46,10 +46,16 @@ describe('activity bridges', () => {
     const fail = (t: number) => ({ t, k: 'api', u: '/api/x', s: 0, ms: 0, err: 'TypeError: Failed to fetch', online: true, visibility: 'visible' })
     await hooks.onStored({
       who: { email: null, via: 'grant' }, req: new Request('https://app.example/api/log'),
-      batch: { sid: 'tab-123', pid: 'page-123', seq: 0, build: 'test', events: [fail(999_000), fail(939_000)] },
+      batch: {
+        sid: 'tab-123', pid: 'page-123', seq: 0, build: 'test',
+        events: [fail(999_000), fail(939_000), { t: 999_500, k: 'api', m: 'POST', u: '/api/data/123?key=x', s: 503, ms: 812 }],
+      },
     })
     const [burst] = await store.list()
-    expect({ counts: burst?.counts, lines: burst?.lines.map(e => [e.kind, e.line]) }).toEqual({ counts: { error: 1 }, lines: [['error', 'api 0']] })
+    expect({ counts: burst?.counts, lines: burst?.lines.map(e => [e.kind, e.line]) }).toEqual({
+      counts: { error: 2 },
+      lines: [['error', 'GET /api/x: TypeError: Failed to fetch'], ['error', 'POST /api/data/123 503']],
+    })
   })
 
   it('bridges persisted access rows idempotently, including non-browser views', async () => {

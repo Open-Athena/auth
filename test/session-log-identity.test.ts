@@ -11,8 +11,9 @@ import { testDbRaw } from './d1-shim.js'
 
 const HOST = 'https://site.example.test'
 const NOW = Date.UTC(2026, 10, 7)
+// Every track; `public-site` is the session-log and activity tracks combined, for a site that applies one directory.
 const TRACKS = readdirSync(fileURLToPath(new URL('../migrations/', import.meta.url).href), { withFileTypes: true })
-  .filter(entry => entry.isDirectory())
+  .filter(entry => entry.isDirectory() && entry.name !== 'public-site')
   .map(entry => entry.name)
   .sort()
 const opened: DatabaseSync[] = []

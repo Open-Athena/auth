@@ -8,6 +8,7 @@
  * returns its undo.
  */
 import { type AppEvents, benignError, bodySummary, BUILTIN_FIELDS, type Kind, LIMITS, type SlogBatch, type SlogEvent, TRUNC } from '../../core/session-log-shape.js'
+import { wasReported } from './reported.js'
 
 export { bodySummary }
 
@@ -403,6 +404,8 @@ export function install(p: Page, logger: Logger, opts: InstallOptions = {}): () 
   // Client exceptions and unhandled rejections.
   on(win, 'error', safe((e: Event) => {
     const ee = e as ErrorEvent
+    // Logged already, with its component stack (`rootErrorHandlers`).
+    if (wasReported(ee.error)) return
     logger.log('error', {
       msg: tr(ee.message || errMsg(ee.error), TRUNC.msg),
       ...(ee.filename ? { src: tr(`${redact(ee.filename)}:${ee.lineno}:${ee.colno}`, TRUNC.url) } : {}),
@@ -418,7 +421,7 @@ export function install(p: Page, logger: Logger, opts: InstallOptions = {}): () 
   const origError = con.error
   let inError = false
   con.error = (...a: unknown[]) => {
-    if (!inError) {
+    if (!inError && !a.some(wasReported)) {
       inError = true
       try { logger.log('console', { msg: tr(a.map(errMsg).join(' '), TRUNC.msg) }) } catch { /* never breaks console.error */ }
       inError = false

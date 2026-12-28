@@ -98,6 +98,10 @@
       "types": "./dist/adapters/d1-session-log.d.ts",
       "default": "./dist/adapters/d1-session-log.js"
     },
+    "./public-site": {
+      "types": "./dist/public-site/index.d.ts",
+      "default": "./dist/public-site/index.js"
+    },
     "./session-log/model": {
       "types": "./dist/react/session-log/model.d.ts",
       "default": "./dist/react/session-log/model.js"

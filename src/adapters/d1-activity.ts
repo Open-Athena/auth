@@ -36,12 +36,21 @@ interface BurstRow {
 
 interface CountRow { kind: string; n: number; notified: number; lines: number }
 
+export interface D1ActivityOptions {
+  /**
+   * Fingerprints, their caps and the sink ceiling (`activityFeed({ caps, ceiling })`): needs
+   * `migrations/activity/0005_caps.sql`. Off, the store never reads or writes those columns and tables.
+   */
+  caps?: boolean
+}
+
 /**
  * Optional `migrations/activity/` track. All grouping/dedupe and delivery claims
  * use transactional batches, not isolate-local locks or read/modify/write JSON.
  * Use a primary/first-primary D1 session when read replication is enabled.
  */
-export function d1ActivityStore(db: D1Database): ActivityStore {
+export function d1ActivityStore(db: D1Database, options: D1ActivityOptions = {}): ActivityStore {
+  const caps = options.caps === true
   const sql = (text: string, ...args: (string | number | null)[]) => db.prepare(text).bind(...args)
   const limitValue = (value = 100) => {
     activityInteger(value, 'limit', 1)
@@ -55,7 +64,7 @@ export function d1ActivityStore(db: D1Database): ActivityStore {
       sql('SELECT * FROM activity_bursts WHERE id = ? AND purging = 0', id),
       sql(`SELECT kind, COUNT(*) AS n, SUM(notify != 'off') AS notified, SUM(record = 'line') AS lines
         FROM activity_events WHERE burst_id = ? GROUP BY kind ORDER BY kind`, id),
-      sql(`SELECT id, ts, kind, line, path, session_id AS sessionId, notify FROM activity_events
+      sql(`SELECT id, ts, kind, line, path, session_id AS sessionId, notify${caps ? ', fp' : ''} FROM activity_events
         WHERE burst_id = ? AND record = 'line' ORDER BY ts DESC, id DESC LIMIT ?`, id, ACTIVITY_LINES),
       sql('SELECT session_id FROM activity_burst_sessions WHERE burst_id = ? ORDER BY rowid LIMIT ?', id, ACTIVITY_SESSIONS),
     ])
@@ -140,12 +149,12 @@ export function d1ActivityStore(db: D1Database): ActivityStore {
             resumePolicy.record === 'line' && e.path !== undefined ? activityPath(e.path) : null,
             resumePolicy.record === 'line' ? sid : null, e.id, ...eligibleArgs, ...resumeArgs, resume.id)]
           : []),
-        sql(`INSERT INTO activity_events (id, burst_id, ts, kind, record, notify, line, path, session_id, client)
-          SELECT ?, COALESCE((SELECT id FROM activity_bursts WHERE id = ?), (${eligible}), (${resumable})), ?, ?, ?, ?, ?, ?, ?, ?
+        sql(`INSERT INTO activity_events (id, burst_id, ts, kind, record, notify, line, path, session_id, client${caps ? ', fp' : ''})
+          SELECT ?, COALESCE((SELECT id FROM activity_bursts WHERE id = ?), (${eligible}), (${resumable})), ?, ?, ?, ?, ?, ?, ?, ?${caps ? ', ?' : ''}
           WHERE NOT EXISTS (SELECT 1 FROM activity_events WHERE id = ?)`,
         e.id, proposed, ...eligibleArgs, ...resumeArgs, e.ts, e.kind, e.policy.record, e.policy.notify,
         detailed ? (e.line ?? null) : null, detailed && e.path !== undefined ? activityPath(e.path) : null,
-        detailed ? sid : null, e.client ?? null, e.id),
+        detailed ? sid : null, e.client ?? null, ...(caps ? [e.fp ?? null] : []), e.id),
         // `changes()` is the receipt insert's: retries cannot change a burst, even its actor name or receipt time.
         sql(`UPDATE activity_bursts SET first_ts = MIN(first_ts, ?), last_ts = MAX(last_ts, ?),
           received_ts = MAX(received_ts, ?), actor_name = ?, via = ?, version = version + 1
@@ -268,10 +277,49 @@ export function d1ActivityStore(db: D1Database): ActivityStore {
         WHERE burst_id = ? AND sink = ? AND claim_token = ?`, retryAtS, burstId, sink, token).run()
     },
 
+    ...(caps ? {
+      async fpSlot(fp: string, sink: string, burstId: string, nowS: number, windowS: number, limit: number) {
+        activityText(fp, 'fingerprint', 128)
+        activityText(sink, 'sink id')
+        activityText(burstId, 'burst id')
+        activityInteger(nowS, 'slot time')
+        activityInteger(windowS, 'cap window', 1)
+        activityInteger(limit, 'cap', 1)
+        const from = nowS - windowS
+        const rows = await db.batch<{ full: number; others: number }>([
+          sql(`INSERT INTO activity_fp_slots (fp, sink, burst_id, ts) SELECT ?, ?, ?, ?
+            WHERE NOT EXISTS (SELECT 1 FROM activity_fp_slots WHERE fp = ? AND sink = ? AND burst_id = ?)
+            AND (SELECT COUNT(*) FROM activity_fp_slots WHERE fp = ? AND sink = ? AND ts >= ?) < ?`,
+          fp, sink, burstId, nowS, fp, sink, burstId, fp, sink, from, limit),
+          sql(`SELECT EXISTS (SELECT 1 FROM activity_fp_slots WHERE fp = ? AND sink = ? AND burst_id = ?) AS full,
+            (SELECT COUNT(DISTINCT e.burst_id) FROM activity_events e JOIN activity_bursts b ON b.id = e.burst_id
+              WHERE e.fp = ? AND e.ts >= ? AND e.burst_id != ? AND b.purging = 0) AS others`,
+          fp, sink, burstId, fp, from, burstId),
+        ])
+        const row = rows[1]!.results[0]!
+        return { full: row.full === 1, others: row.others }
+      },
+      async spend(sink: string, nowS: number, perMinute: number) {
+        activityText(sink, 'sink id')
+        activityInteger(nowS, 'spend time')
+        activityInteger(perMinute, 'per-minute ceiling', 1)
+        const result = await sql(`INSERT INTO activity_sink_budget (sink, minute, n) VALUES (?, ?, 1)
+          ON CONFLICT(sink, minute) DO UPDATE SET n = n + 1 WHERE n < ?`, sink, Math.floor(nowS / 60), perMinute).run()
+        return result.meta.changes === 1
+      },
+    } : {}),
+
     async purge(cutoffS, nowS, limit = 200) {
       activityInteger(cutoffS, 'cutoff')
       activityInteger(nowS, 'purge time')
       const budget = limitValue(limit)
+      if (caps) {
+        await db.batch([
+          sql('DELETE FROM activity_fp_slots WHERE rowid IN (SELECT rowid FROM activity_fp_slots WHERE ts < ? LIMIT ?)', cutoffS, budget),
+          // A minute's budget matters only during that minute.
+          sql('DELETE FROM activity_sink_budget WHERE minute < ?', Math.floor(nowS / 60) - 1),
+        ])
+      }
       const results = await db.batch([
         // Mark first so concurrent ingestion starts a new burst and delivery cannot read a half-purged snapshot.
         sql(`UPDATE activity_bursts SET purging = 1 WHERE id IN (SELECT b.id FROM activity_bursts b

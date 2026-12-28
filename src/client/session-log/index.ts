@@ -10,7 +10,8 @@
  * event declared on the server (`appEvents`), or a built-in kind such as
  * `pick` from a custom picker.
  */
-import type { AppEvents, Kind, SessionLogConfig, SlogEvent } from '../../core/session-log-shape.js'
+import { type AppEvents, type Kind, type SessionLogConfig, type SlogEvent, TRUNC } from '../../core/session-log-shape.js'
+import { reported, wasReported } from './reported.js'
 
 export type * from '../../core/session-log-shape.js'
 
@@ -53,9 +54,9 @@ export async function bootSessionLog(o: BootOptions): Promise<boolean> {
   const endpoint = o.endpoint ?? '/api/session-log'
   const onError = (e: Event) => {
     const ee = e as ErrorEvent
-    slog('error', { msg: String(ee.message || ee.error).slice(0, 300) })
+    if (!wasReported(ee.error)) slog('error', { msg: String(ee.message || ee.error).slice(0, TRUNC.msg) })
   }
-  const onReject = (e: Event) => slog('reject', { msg: String((e as PromiseRejectionEvent).reason).slice(0, 300) })
+  const onReject = (e: Event) => slog('reject', { msg: String((e as PromiseRejectionEvent).reason).slice(0, TRUNC.msg) })
   addEventListener('error', onError)
   addEventListener('unhandledrejection', onReject)
   let cfg: Partial<SessionLogConfig> | null = null
@@ -95,6 +96,57 @@ export async function bootSessionLog(o: BootOptions): Promise<boolean> {
     return true
   } catch {
     return standDown()
+  }
+}
+
+/** What React passes a root's error options (`componentStack`), and anything else it adds. */
+export interface RootErrorInfo {
+  componentStack?: string | null
+}
+
+export interface RootErrorOptions {
+  /** Where a caught error is still printed, as React's default does (default `console`). */
+  console?: Pick<Console, 'error'>
+  /** How an uncaught or recoverable error is still reported, as React's default does (default `reportError`). */
+  report?: (error: unknown) => void
+}
+
+const errorText = (x: unknown): string => (x instanceof Error ? `${x.name}: ${x.message}` : String(x))
+
+/**
+ * React 19's root error options, logged with their component stack: `createRoot(el, rootErrorHandlers())`.
+ *
+ * - `onCaughtError`: an error an error boundary caught, logged as `caught: <error>`, then printed with
+ *   `console.error` as React's default does, so devtools and e2e checks still see it.
+ * - `onUncaughtError`: logged, then reported with `reportError` as React's default does.
+ * - `onRecoverableError` (a hydration mismatch, say): logged as `recoverable: <error>`, then reported.
+ *
+ * Each logs one `error` event: the logger's own `error` and `console.error` capture skip what these logged. A no-op
+ * log while the session log is off; the printing and reporting happen either way.
+ */
+export function rootErrorHandlers(o: RootErrorOptions = {}) {
+  const con = o.console ?? console
+  const report = o.report ?? ((e: unknown) => (typeof reportError === 'function' ? reportError(e) : con.error(e)))
+  const log = (label: string, error: unknown, info?: RootErrorInfo) => {
+    const stack = error instanceof Error && error.stack ? error.stack : ''
+    const components = info?.componentStack?.trim()
+    const st = [stack, components ? `Component stack:\n${components}` : ''].filter(Boolean).join('\n')
+    slog('error', { msg: `${label}${errorText(error)}`.slice(0, TRUNC.msg), ...(st ? { st: st.slice(0, TRUNC.stack) } : {}) })
+    if (typeof error === 'object' && error !== null) reported.add(error)
+  }
+  return {
+    onCaughtError(error: unknown, info?: RootErrorInfo): void {
+      log('caught: ', error, info)
+      con.error(error)
+    },
+    onUncaughtError(error: unknown, info?: RootErrorInfo): void {
+      log('', error, info)
+      report(error)
+    },
+    onRecoverableError(error: unknown, info?: RootErrorInfo): void {
+      log('recoverable: ', error, info)
+      report(error)
+    },
   }
 }
 
