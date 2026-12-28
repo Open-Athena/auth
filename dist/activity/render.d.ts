@@ -32,6 +32,8 @@ export declare function checkTimeZone(timeZone: string | undefined): void;
 export declare function sessionTag(sessionId: string): string;
 /** A gap in seconds, at most two units: `45s`, `3m 07s`, `4h 17m`, `2d 03h`. */
 export declare function fmtGap(s: number): string;
+/** A cap's window: `24 h`, `90 min`. */
+export declare function fmtWindow(s: number): string;
 /** `3 page loads`; an app's own kind reads `kind: 3`. */
 export declare const countText: (kind: string, n: number) => string;
 export interface HeadlineOptions {

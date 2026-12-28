@@ -35,11 +35,13 @@ export function sessionLogRoutes(opts) {
         cache.at = now;
         return cache.row;
     }
+    /** The switch as it acts: a row that was never written is on with no end date where `onByDefault`. */
+    const untilOf = (row) => (row ? row.until_ms : opts.onByDefault ? FOREVER_MS : null);
     async function current(now) {
         const row = await readSwitch(now);
         if (row === 'missing')
             return { until: null, reason: 'not set up' };
-        return switchState(row?.until_ms ?? null, now);
+        return switchState(untilOf(row), now);
     }
     const later = (ctx, p) => {
         const quiet = p.catch(e => console.log(`session log: ${e.message}`));
@@ -80,6 +82,8 @@ export function sessionLogRoutes(opts) {
         const who = await identify(req);
         if (!who)
             return json({ error: 'unauthenticated' }, 401);
+        if (opts.throttle && (await opts.throttle(req, who)))
+            return json({ error: 'too many batches from this client' }, 429, { 'retry-after': '60' });
         if (Number(req.headers.get('content-length') ?? 0) > LIMITS.bodyBytes) {
             return json({ error: `body over ${LIMITS.bodyBytes} bytes` }, 413);
         }
@@ -155,7 +159,7 @@ export function sessionLogRoutes(opts) {
         if (row === 'missing') {
             return json({ enabled: false, until: null, indefinite: false, reason: 'not set up', who: null, ts: null, ...bounds }, 200, NO_STORE);
         }
-        const u = switchState(row?.until_ms ?? null, now);
+        const u = switchState(untilOf(row), now);
         return json({
             enabled: isOn(u),
             until: u.until,

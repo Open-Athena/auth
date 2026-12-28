@@ -44,6 +44,8 @@ export function checkActivityEvent(e) {
         activityText(e.sessionId, 'session id', 128);
     if (e.client !== undefined)
         activityText(e.client, 'client', 128);
+    if (e.fp !== undefined)
+        activityText(e.fp, 'fingerprint', 128);
 }
 export function checkActivityWrite(e) {
     checkActivityEvent(e);
