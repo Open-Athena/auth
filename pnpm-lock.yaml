@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@open-athena/thrds':
-        specifier: github:Open-Athena/thrds#9d8261835b533d64636147486d1ffae777f8210b
-        version: https://codeload.github.com/Open-Athena/thrds/tar.gz/9d8261835b533d64636147486d1ffae777f8210b(react@19.2.8)
+        specifier: ^0.2.0
+        version: 0.2.0(react@19.2.8)
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^4.20260601.0
@@ -1012,12 +1012,14 @@ packages:
     cpu: [x64]
     os: [linux]
 
-  '@open-athena/thrds@https://codeload.github.com/Open-Athena/thrds/tar.gz/9d8261835b533d64636147486d1ffae777f8210b':
-    resolution: {tarball: https://codeload.github.com/Open-Athena/thrds/tar.gz/9d8261835b533d64636147486d1ffae777f8210b}
-    version: 0.2.0-dist.627e24b
-    engines: {node: '>=18'}
+  '@open-athena/thrds@0.2.0':
+    resolution: {integrity: sha512-ZemPwytHRvVwSdB79bS3Y1MB6K1pWg70r0fZtYamDSZc+a41WnKpJNv+7PeRc751CvjNOlLG8SPcO+GX8KZP0g==}
+    engines: {node: '>=22'}
     peerDependencies:
       react: '>=18'
+    peerDependenciesMeta:
+      react:
+        optional: true
 
   '@oxc-project/types@0.144.0':
     resolution: {integrity: sha512-nuhZIOLuI6TFQ32I/WnUx+SCPY7SdSKwgnFHydAuoS1+Z4BRcaP+RRJmGzl9lw+0OFF7UmaESf7KQRXaNLHypg==}
@@ -2829,10 +2831,11 @@ snapshots:
   '@napi-rs/lzma-linux-x64-gnu@1.5.1':
     optional: true
 
-  '@open-athena/thrds@https://codeload.github.com/Open-Athena/thrds/tar.gz/9d8261835b533d64636147486d1ffae777f8210b(react@19.2.8)':
+  '@open-athena/thrds@0.2.0(react@19.2.8)':
     dependencies:
-      react: 19.2.8
       yaml: 2.9.1
+    optionalDependencies:
+      react: 19.2.8
 
   '@oxc-project/types@0.144.0': {}
 
@@ -3632,7 +3635,7 @@ snapshots:
     dependencies:
       chokidar: 5.0.0
       immutable: 5.1.9
-      source-map-js: 1.2.1
+      source-map-js: 1.2.2
     optionalDependencies:
       '@parcel/watcher': 2.6.0
 
