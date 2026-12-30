@@ -1,6 +1,6 @@
 {
   "name": "@open-athena/auth",
-  "version": "0.1.0-dist.8dff2f6",
+  "version": "0.1.0-dist.1889a70",
   "description": "Named share links, SSO, and an access log for gated dashboards.",
   "license": "MIT",
   "repository": "github:Open-Athena/auth",
@@ -167,6 +167,6 @@
     }
   },
   "dependencies": {
-    "@open-athena/thrds": "github:Open-Athena/thrds#9d8261835b533d64636147486d1ffae777f8210b"
+    "@open-athena/thrds": "^0.2.0"
   }
 }
