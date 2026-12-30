@@ -207,6 +207,11 @@ describe('a sign-in without a ref', () => {
     expect(await who(a)).toBe(ANN)
     await expect(start(a, { email: BOB, ref: 'draft-1' })).rejects.toThrow('table pending_auth has no column named ref')
   })
+
+  it("won't take a ref on a database without 0009, which couldn't tell the browser that asked", async () => {
+    raw.exec('ALTER TABLE pending_auth DROP COLUMN binder_hash')
+    await expect(start(new Browser(), { email: ANN, ref: 'draft-1' })).rejects.toThrow('table pending_auth has no column named binder_hash')
+  })
 })
 
 describe('retained mode', () => {
@@ -231,6 +236,21 @@ describe('retained mode', () => {
 
 describe('without `emailSignIns`', () => {
   beforeEach(() => setup({ keep: false }))
+
+  it('signs in on a database without 0009 and 0010: a link takes a tap even where it was asked for, until 0009', async () => {
+    for (const col of ['binder_hash', 'revoked_at']) raw.exec(`ALTER TABLE pending_auth DROP COLUMN ${col}`)
+    const a = new Browser()
+    await start(a, { email: ANN })
+    expect(await open(a, delivered().token)).toEqual(['GET 200', 'POST 302 /'])
+    expect(await who(a)).toBe(ANN)
+    const [, bob] = await start(a, { email: BOB })
+    expect(await typeCode(a, bob.id as string, delivered().code)).toEqual({ ok: true })
+    expect(await who(a)).toBe(BOB)
+    raw.exec('ALTER TABLE pending_auth ADD COLUMN binder_hash TEXT')
+    await start(a, { email: ANN })
+    expect(await open(a, delivered().token)).toEqual(['GET 302 /'])
+    expect(await who(a)).toBe(ANN)
+  })
 
   it("the gate can't consume, and `start` won't take a ref", async () => {
     await expect(gate.consumeRef(req(new Browser()), 'x', NOW)).rejects.toThrow('consumeRef: the gate has no `emailSignIns` store that keeps refs')

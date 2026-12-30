@@ -652,8 +652,9 @@ interface PendingAuthRow {
   consumed_at: number | null
   attempts: number
   ip_hash: string | null
-  binder_hash: string | null
-  revoked_at: number | null
+  /** From `migrations/0009_pending_auth_binder.sql` and `0010_pending_auth_revoked.sql`: absent from a database without them. */
+  binder_hash?: string | null
+  revoked_at?: number | null
   /** These three come with `migrations/0012_pending_auth_ref.sql`: absent from a database without it. */
   ref?: string | null
   next?: string | null
@@ -670,14 +671,30 @@ const toPendingAuth = (r: PendingAuthRow): PendingAuth => ({
   consumedAt: r.consumed_at,
   attempts: r.attempts,
   ipHash: r.ip_hash,
-  binderHash: r.binder_hash,
-  revokedAt: r.revoked_at,
+  binderHash: r.binder_hash ?? null,
+  revokedAt: r.revoked_at ?? null,
   ref: r.ref ?? null,
   next: r.next ?? null,
   refSpentAt: r.ref_spent_at ?? null,
 })
 
-const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash, binder_hash, revoked_at`
+// `revoked_at` isn't written: it starts null, so a database without 0010 takes sign-ins (revoking one needs it).
+const PENDING_COLS = `id, email, token_hash, code_hash, created_at, expires_at, consumed_at, attempts, ip_hash`
+
+/** Databases whose `pending_auth` has `binder_hash` (0009). Only a yes is kept: a column, once added, stays. */
+const binderTables = new WeakMap<D1Database, true>()
+
+/**
+ * Whether `pending_auth` has `binder_hash`. Without 0009 a sign-in keeps no binder, so its link signs in only from the
+ * page it shows (one more tap), in every browser; once 0009 is applied, the next sign-in keeps one.
+ */
+async function hasBinder(db: D1Database): Promise<boolean> {
+  if (binderTables.has(db)) return true
+  const { results } = await db.prepare(`PRAGMA table_info(pending_auth)`).all<{ name: string }>()
+  const has = results.some(c => c.name === 'binder_hash')
+  if (has) binderTables.set(db, true)
+  return has
+}
 
 export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
   const byId = async (id: string): Promise<PendingAuth | null> => {
@@ -701,6 +718,9 @@ export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
     async insert(row) {
       // `ref` and `next` only when the sign-in has them, so a database without 0012 still takes every other sign-in.
       const staged = row.ref != null || row.next != null
+      // A staged sign-in always writes its binder: a ref goes only to the browser that asked, so it can't do without.
+      const binder = row.binderHash != null && (staged || (await hasBinder(db)))
+      const cols = [PENDING_COLS, ...(binder ? ['binder_hash'] : []), ...(staged ? ['ref', 'next'] : [])].join(', ')
       const values = [
         row.id,
         row.email,
@@ -711,12 +731,11 @@ export function d1PendingAuthStore(db: D1Database): PendingAuthStore {
         row.consumedAt,
         row.attempts,
         row.ipHash,
-        row.binderHash ?? null,
-        row.revokedAt ?? null,
+        ...(binder ? [row.binderHash] : []),
         ...(staged ? [row.ref ?? null, row.next ?? null] : []),
       ]
       await db
-        .prepare(`INSERT INTO pending_auth (${PENDING_COLS}${staged ? ', ref, next' : ''}) VALUES (${values.map(() => '?').join(', ')})`)
+        .prepare(`INSERT INTO pending_auth (${cols}) VALUES (${values.map(() => '?').join(', ')})`)
         .bind(...values)
         .run()
     },
