@@ -147,12 +147,12 @@ describe('retained logins from email sign-ins', () => {
     await gate.retained!.remove(await mutation(b), annLogin, NOW)
     expect([await revokedAt(ann), await revokedAt(bob), await logins(b)]).toEqual([NOW_S, null, [[BOB, true]]])
     b.take(await gate.retained!.signOutAll(req(b), NOW))
-    expect([await revokedAt(bob), b.jar.has('oa_auth_rs')]).toEqual([NOW_S, false])
+    expect([await revokedAt(bob), b.jar.has('__Host-oa_auth_rs')]).toEqual([NOW_S, false])
   })
 
   it('a pre-retention cookie naming a sign-in keeps naming it once imported', async () => {
     const ann = await start(new Browser(), ANN)
-    const b = new Browser({ oa_auth: await signSession(emailSub(ANN), SECRET, NOW, TTL_S, { src: ann }) })
+    const b = new Browser({ '__Host-oa_auth': await signSession(emailSub(ANN), SECRET, NOW, TTL_S, { src: ann }) })
     // The next sign-in in this browser starts its set, importing the cookie's login.
     const bob = await byCode(b, BOB)
     expect(rows()).toEqual([

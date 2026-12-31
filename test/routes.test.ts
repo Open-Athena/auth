@@ -92,7 +92,7 @@ describe('whoami', () => {
   })
 
   describe('a dead session cookie', () => {
-    const EXPIRED = 'oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
+    const EXPIRED = '__Host-oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
 
     it('is cleared when a revoked grant is behind it', async () => {
       const admin = await asAdmin()
@@ -228,7 +228,7 @@ describe('exchange', () => {
       admin: false,
       expiresAt: null,
     })
-    expect(res.setCookie).toMatch(/^oa_auth=[\w-]+\.[\w-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=2592000$/)
+    expect(res.setCookie).toMatch(/^__Host-oa_auth=[\w-]+\.[\w-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=2592000$/)
   })
 
   it('reports why a bad link failed without minting anything', async () => {
@@ -535,7 +535,7 @@ describe('logout', () => {
     const cookie = await asAdmin()
     const res = await post('/logout', {}, cookie)
     expect(res.body).toEqual({ ok: true })
-    expect(res.setCookie).toBe('oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0')
+    expect(res.setCookie).toBe('__Host-oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0')
   })
 })
 

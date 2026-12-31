@@ -126,7 +126,7 @@ describe('retained logins', () => {
     await t.signIn(b, 'ann@x.test')
     await t.signIn(b, 'bob@y.test')
     expect([[...b.jar.keys()], await t.whoami(b), await t.accounts(b)]).toEqual([
-      ['oa_auth_rs'],
+      ['__Host-oa_auth_rs'],
       'bob@y.test',
       ['ann@x.test', '*bob@y.test'],
     ])
@@ -221,7 +221,7 @@ describe('retained logins', () => {
     }
     expect([await probe(solo), await probe(pair)]).toEqual([
       [401, '"cache"', []],
-      [401, '"cache"', ['oa_auth_rs']],
+      [401, '"cache"', ['__Host-oa_auth_rs']],
     ])
   })
 
@@ -361,7 +361,7 @@ describe('retained logins', () => {
     b.take(new Response(null, { headers: [['set-cookie', old!.cookie]] }))
     expect(await t.whoami(b)).toBe('ann@x.test')
     await t.signIn(b, 'bob@y.test')
-    expect([[...b.jar.keys()], await t.accounts(b)]).toEqual([['oa_auth_rs'], ['ann@x.test', '*bob@y.test']])
+    expect([[...b.jar.keys()], await t.accounts(b)]).toEqual([['__Host-oa_auth_rs'], ['ann@x.test', '*bob@y.test']])
     const row = t.raw.prepare("SELECT issued_at, expires_at FROM retained_sessions WHERE sub = 'e:ann@x.test'").get()
     expect(row).toEqual({ issued_at: NOW / 1000 - 3600, expires_at: NOW / 1000 - 3600 + 30 * 86400 })
   })

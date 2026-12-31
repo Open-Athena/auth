@@ -35,7 +35,7 @@ describe('`keyParam`', () => {
     const t = setup('k')
     const { token } = await t.mint()
     expect([t.gate.keyParam, t.gate.keyParams, await t.step(`/sre?key=${token}`), await t.step(`/sre?k=${token}&key=x`)]).toEqual([
-      'k', ['k'], null, [302, '/sre?key=x', 'oa_auth'],
+      'k', ['k'], null, [302, '/sre?key=x', '__Host-oa_auth'],
     ])
   })
 
@@ -48,7 +48,7 @@ describe('`keyParam`', () => {
       await t.step(`/sre?key=bad&k=${token}`),
       t.gate.presentedKey(new URL(`${HOST}/x?key=a&k=b`)),
       t.gate.presentedKey(new URL(`${HOST}/x?tab=1`)),
-    ]).toEqual(['k', [302, '/sre?tab=1', 'oa_auth'], [302, '/sre', 'oa_auth'], 'b', null])
+    ]).toEqual(['k', [302, '/sre?tab=1', '__Host-oa_auth'], [302, '/sre', '__Host-oa_auth'], 'b', null])
   })
 
   it('`authenticate` reads the key under its name: a bad `?k=` is a presented token, `?k=-` is not', async () => {

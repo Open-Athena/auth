@@ -48,7 +48,7 @@ describe.each(['D1', 'memory'] as const)('%s session loss', backend => {
       return result.auth ? Response.json({ ok: true }) : gate.unauthenticated(req, result)
     }
     const check = async (cookie: string, reason: string) => {
-      const expired = 'oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
+      const expired = '__Host-oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
       expect(await gate.authenticateResult(request(cookie))).toEqual({ auth: null, reason, credential: 'cookie', issuedAt: null, signInId: null })
       expect(await gate.authenticate(request(cookie))).toBeNull()
       await denial(await protectedRoute(request(cookie)), reason, expired)
@@ -114,13 +114,13 @@ describe.each(['D1', 'memory'] as const)('%s session loss', backend => {
 
   it('distinguishes signed expiry from malformed or forged expired claims', async () => {
     const { check } = setup()
-    await check(`oa_auth=${await signSession('e:reader@example.com', SECRET, NOW - 2000, 1)}`, 'expired')
-    await check('oa_auth=broken', 'invalid')
-    await check('oa_auth=', 'invalid')
+    await check(`__Host-oa_auth=${await signSession('e:reader@example.com', SECRET, NOW - 2000, 1)}`, 'expired')
+    await check('__Host-oa_auth=broken', 'invalid')
+    await check('__Host-oa_auth=', 'invalid')
     const signed = await signSession('e:reader@example.com', SECRET, NOW)
     const body = b64uEncode(new TextEncoder().encode(JSON.stringify({ v: 1, sub: 'e:reader@example.com', iat: 0, exp: 1 })))
-    await check(`oa_auth=${body}.${signed.split('.')[1]}`, 'invalid')
-    await check(`oa_auth=${await signSession('e:reader@example.com', 'wrong-secret', NOW - 2000, 1)}`, 'invalid')
+    await check(`__Host-oa_auth=${body}.${signed.split('.')[1]}`, 'invalid')
+    await check(`__Host-oa_auth=${await signSession('e:reader@example.com', 'wrong-secret', NOW - 2000, 1)}`, 'invalid')
   })
 
   it('does not clear anything when the session cookie is absent', async () => {
@@ -156,7 +156,8 @@ describe.each(['D1', 'memory'] as const)('%s session loss', backend => {
 
 it.each(['http', 'https'])('clears only the configured cookie with %s-appropriate Secure', async protocol => {
   const gate = createGate({ store: memoryStore(), secret: SECRET, cookieName: 'custom_session' })
-  const req = new Request(`${protocol}://x.test/data`, { headers: { Cookie: 'oa_auth=keep; custom_session=bad; other=keep' } })
-  await denial(await gate.unauthenticated(req), 'invalid', `custom_session=; HttpOnly;${protocol === 'https' ? ' Secure;' : ''} SameSite=Lax; Path=/; Max-Age=0`)
+  const [name, secure] = protocol === 'https' ? ['__Host-custom_session', ' Secure;'] : ['custom_session', '']
+  const req = new Request(`${protocol}://x.test/data`, { headers: { Cookie: `oa_auth=keep; ${name}=bad; other=keep` } })
+  await denial(await gate.unauthenticated(req), 'invalid', `${name}=; HttpOnly;${secure} SameSite=Lax; Path=/; Max-Age=0`)
   await denial(await gate.unauthenticated(new Request(`${protocol}://x.test/data`, { headers: { Cookie: 'oa_auth=bad; other=keep' } })), null)
 })

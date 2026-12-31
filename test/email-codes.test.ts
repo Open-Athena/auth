@@ -65,7 +65,7 @@ const linkRequest = (token: string, { method = 'GET', cookie, ua = CHROME, asOrg
 }
 const verifyLinkReq = (token: string, opts?: LinkReq) => flow.verifyLink({ request: linkRequest(token, opts) })
 /** The binder `start` set, as a `Cookie` header. */
-const binderOf = (res: Response): string => setCookies(res).find(c => c.startsWith('oa_auth_pending='))!.split(';')[0]!
+const binderOf = (res: Response): string => setCookies(res).find(c => c.startsWith('__Host-oa_auth_pending='))!.split(';')[0]!
 /** A page's content (`<main>`), its script's data, and the headers that matter. */
 async function linkPage(res: Response) {
   const html = await res.text()
@@ -168,7 +168,7 @@ describe('verifyCode — the cross-device rescue', () => {
     const { code } = delivered(ALLOWED)
     const res = await verifyCodeReq(id, code)
     expect([res.status, await res.json()]).toEqual([200, { ok: true }])
-    expect(setCookies(res).some(c => c.startsWith('oa_auth='))).toBe(true)
+    expect(setCookies(res).some(c => c.startsWith('__Host-oa_auth='))).toBe(true)
   })
 
   it('is single-use: the same code cannot mint twice', async () => {
@@ -177,7 +177,7 @@ describe('verifyCode — the cross-device rescue', () => {
     await verifyCodeReq(id, code)
     const second = await verifyCodeReq(id, code)
     expect([second.status, await second.json()]).toEqual([400, { ok: false }])
-    expect(setCookies(second).some(c => c.startsWith('oa_auth='))).toBe(false)
+    expect(setCookies(second).some(c => c.startsWith('__Host-oa_auth='))).toBe(false)
   })
 
   it('rejects the wrong code and locks the row after too many guesses', async () => {
@@ -212,10 +212,10 @@ describe('start — binds the browser that asked', () => {
   it('sets the same short-lived binder cookie on every answer, allowed or not; the row keeps its hash', async () => {
     const allowed = await startReq(ALLOWED)
     const stranger = await startReq(STRANGER)
-    const shape = (res: Response) => setCookies(res).map(c => c.replace(/^oa_auth_pending=[\w-]+;/, 'oa_auth_pending=<binder>;'))
-    const cookie = 'oa_auth_pending=<binder>; HttpOnly; Secure; SameSite=Lax; Path=/auth/email/; Max-Age=900'
+    const shape = (res: Response) => setCookies(res).map(c => c.replace(/^__Host-oa_auth_pending=[\w-]+;/, '__Host-oa_auth_pending=<binder>;'))
+    const cookie = '__Host-oa_auth_pending=<binder>; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=900'
     expect([shape(allowed), shape(stranger)]).toEqual([[cookie], [cookie]])
-    const binder = binderOf(allowed).slice('oa_auth_pending='.length)
+    const binder = binderOf(allowed).slice('__Host-oa_auth_pending='.length)
     expect([...store.rows.values()].map(r => r.binderHash)).toEqual([await hashToken(binder)])
   })
 })
@@ -226,7 +226,7 @@ describe('verifyLink — opened in the browser that asked', () => {
     const { token } = delivered(ALLOWED)
     const res = await verifyLinkReq(token, { cookie })
     expect([res.status, res.headers.get('location')]).toEqual([302, '/reports'])
-    expect(setCookies(res).map(c => c.split('=')[0])).toEqual(['oa_auth'])
+    expect(setCookies(res).map(c => c.split('=')[0])).toEqual(['__Host-oa_auth'])
     expect([...store.rows.values()].map(r => r.consumedAt)).toEqual([NOW / 1000])
   })
 
@@ -263,7 +263,7 @@ describe('verifyLink — opened anywhere else', () => {
     await startReq(ALLOWED)
     const { token } = delivered(ALLOWED)
     const res = await verifyLinkReq(token, { method: 'POST' })
-    expect([res.status, res.headers.get('location'), setCookies(res).map(c => c.split('=')[0])]).toEqual([302, '/reports', ['oa_auth']])
+    expect([res.status, res.headers.get('location'), setCookies(res).map(c => c.split('=')[0])]).toEqual([302, '/reports', ['__Host-oa_auth']])
     expect([...store.rows.values()].map(r => r.consumedAt)).toEqual([NOW / 1000])
     expect((await linkPage(await verifyLinkReq(token, { method: 'POST' }))).main).toBe(deadMain(ALLOWED))
   })

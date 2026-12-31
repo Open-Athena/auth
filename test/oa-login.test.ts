@@ -31,9 +31,9 @@ const gate = createGate({ store: memoryStore(), secret: SECRET, policy: domainPo
 const setCookies = (res: Response): string[] => (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie()
 const outcome = (r: Response) => [r.status, r.headers.get('location'), setCookies(r)]
 const NAV = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' }
-const ATTEMPT = `oa_sso_skip=attempt; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${ATTEMPT_TTL_S}`
-const SIGNED_OUT = 'oa_sso_skip=signout; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=34560000'
-const CLEARED = 'oa_sso_skip=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
+const ATTEMPT = `__Host-oa_sso_skip=attempt; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=${ATTEMPT_TTL_S}`
+const SIGNED_OUT = '__Host-oa_sso_skip=signout; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=34560000'
+const CLEARED = '__Host-oa_sso_skip=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
 
 const app = (over: Partial<SilentApp> = {}): SilentApp => ({
   notWalled: /^\/(api|auth)(\/|$)|^\/signin\/?$/,
@@ -105,10 +105,10 @@ describe('oaStart', () => {
   })
 
   it('an explicit start clears the skip cookie; a silent one keeps it', async () => {
-    const skip = { cookie: 'oa_sso_skip=signout' }
+    const skip = { cookie: '__Host-oa_sso_skip=signout' }
     const explicit = new Request(`${ORIGIN}/auth/oa`, { headers: skip })
     const silent = new Request(`${ORIGIN}/auth/oa?prompt=none`, { headers: skip })
-    const cleared = (r: Response) => setCookies(r).filter(c => c.startsWith('oa_sso_skip='))
+    const cleared = (r: Response) => setCookies(r).filter(c => c.startsWith('__Host-oa_sso_skip='))
     expect([
       cleared(await oaStart(oaLoginOptions(gate, ENV, explicit), explicit)),
       cleared(await oaStart(oaLoginOptions(gate, ENV, silent), silent)),
@@ -141,7 +141,7 @@ describe('oaCallback', () => {
   })
 
   it('a silent attempt that fails in the adapter lands on `home` with `?sso=error`', async () => {
-    expect(await call('?code=x&state=forged', 'oa_sso_skip=attempt', { home: '/hub/' })).toEqual([302, '/hub/?sso=error', []])
+    expect(await call('?code=x&state=forged', '__Host-oa_sso_skip=attempt', { home: '/hub/' })).toEqual([302, '/hub/?sso=error', []])
   })
 
   it('the sign-in path is an option', async () => {
@@ -176,8 +176,8 @@ describe('silentAttempt', () => {
       [visit('/?key=abc'), app()],
       [visit('/?sso=login_required'), app()],
       [visit('/?denied=a%40b.test'), app()],
-      [visit('/', { ...NAV, cookie: 'oa_sso_skip=attempt' }), app()],
-      [visit('/', { ...NAV, cookie: 'oa_sso_skip=signout' }), app()],
+      [visit('/', { ...NAV, cookie: '__Host-oa_sso_skip=attempt' }), app()],
+      [visit('/', { ...NAV, cookie: '__Host-oa_sso_skip=signout' }), app()],
       [visit('/', { ...NAV, authorization: 'Bearer x' }), app()],
       [visit('/'), app({ anonymous: () => true })],
       [visit('/'), app({ configured: () => false })],
@@ -198,23 +198,23 @@ describe('the skip cookie', () => {
   })
 
   it('`resumed` clears it only when it\'s there', () => {
-    const marked = new Request(ORIGIN, { headers: { cookie: 'oa_sso_skip=signout' } })
+    const marked = new Request(ORIGIN, { headers: { cookie: '__Host-oa_sso_skip=signout' } })
     expect([setCookies(resumed(marked, res())), setCookies(resumed(new Request(ORIGIN), res()))]).toEqual([[CLEARED], []])
   })
 
   it('any response minting the session clears it; a cleared session or other cookies don\'t', () => {
-    const marked = new Request(ORIGIN, { headers: { cookie: 'oa_sso_skip=signout' } })
+    const marked = new Request(ORIGIN, { headers: { cookie: '__Host-oa_sso_skip=signout' } })
     const withCookie = (c: string) => { const r = res(); r.headers.append('set-cookie', c); return r }
     expect([
-      setCookies(clearedOnSignIn(marked, 'oa_auth', () => true, withCookie('oa_auth=v; Path=/'))),
-      setCookies(clearedOnSignIn(marked, 'oa_auth', () => true, withCookie('oa_auth=; Path=/; Max-Age=0'))),
+      setCookies(clearedOnSignIn(marked, 'oa_auth', () => true, withCookie('__Host-oa_auth=v; Path=/'))),
+      setCookies(clearedOnSignIn(marked, 'oa_auth', () => true, withCookie('__Host-oa_auth=; Path=/; Max-Age=0'))),
       setCookies(clearedOnSignIn(marked, 'oa_auth', () => true, withCookie('other=v; Path=/'))),
-      setCookies(clearedOnSignIn(marked, 'oa_auth', () => false, withCookie('oa_auth=v; Path=/'))),
+      setCookies(clearedOnSignIn(marked, 'oa_auth', () => false, withCookie('__Host-oa_auth=v; Path=/'))),
     ]).toEqual([
-      ['oa_auth=v; Path=/', CLEARED],
-      ['oa_auth=; Path=/; Max-Age=0'],
+      ['__Host-oa_auth=v; Path=/', CLEARED],
+      ['__Host-oa_auth=; Path=/; Max-Age=0'],
       ['other=v; Path=/'],
-      ['oa_auth=v; Path=/'],
+      ['__Host-oa_auth=v; Path=/'],
     ])
   })
 })
@@ -223,12 +223,17 @@ describe('the remembered account', () => {
   it('signs the address a completed sign-in hinted, and reads it back only from that signed cookie', async () => {
     const req = new Request(`${ORIGIN}/auth/oa/callback`)
     const signedIn = new Response(null, { status: 302, headers: { location: '/' } })
-    signedIn.headers.append('set-cookie', `${OA_HINT_COOKIE}=Ada%40example.test; Path=/; HttpOnly`)
+    signedIn.headers.append('set-cookie', `__Host-${OA_HINT_COOKIE}=Ada%40example.test; Path=/; HttpOnly`)
     const out = await rememberAccount(signedIn, req, { hintCookie: OA_HINT_COOKIE, whoCookie: OA_WHO_COOKIE, secret: SECRET })
-    const who = setCookies(out).find(c => c.startsWith(`${OA_WHO_COOKIE}=`))!.split(';')[0]!
+    const who = setCookies(out).find(c => c.startsWith(`__Host-${OA_WHO_COOKIE}=`))!.split(';')[0]!
     const read = (cookie: string) => rememberedAccount(new Request(ORIGIN, { headers: { cookie } }), OA_WHO_COOKIE, SECRET)
     const none = await rememberAccount(new Response(null), req, { hintCookie: OA_HINT_COOKIE, whoCookie: OA_WHO_COOKIE, secret: SECRET })
-    expect([await read(who), await read(`${OA_WHO_COOKIE}=forged`), await read(`${OA_HINT_COOKIE}=ada%40example.test`), setCookies(none)])
-      .toEqual(['ada@example.test', null, null, []])
+    expect([
+      await read(who),
+      await read(who.replace('__Host-', '')),
+      await read(`__Host-${OA_WHO_COOKIE}=forged`),
+      await read(`__Host-${OA_HINT_COOKIE}=ada%40example.test`),
+      setCookies(none),
+    ]).toEqual(['ada@example.test', null, null, null, []])
   })
 })

@@ -84,8 +84,8 @@ function config(env: Env, req: Request) {
     audit: d1AuditSink(env.DB),
     profiles: d1ProfileStore(env.DB),
     secret,
-    // `__Host-` needs Secure, which a plain-http dev server can't set.
-    cookieName: url.protocol === 'https:' ? '__Host-oa_login' : 'oa_login',
+    // `__Host-oa_login` over https, bare on a plain-http dev server (`cookieWireName`).
+    cookieName: 'oa_login',
     policy: brokerPolicy(workspaceOf(env.WORKSPACE_DOMAIN), SCOPE),
   })
   return { url, local, secret, key, gate }

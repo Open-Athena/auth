@@ -270,13 +270,14 @@ export function emailCodeAuth(opts: EmailCodeOptions) {
   const maxPerIp = opts.rateLimit?.maxPerIp ?? 10
   const sec = (ms: number): number => Math.floor(ms / 1000)
 
-  /** The cookie naming the browser that asked: random, held as long as a link lives, sent only to the link's path. */
+  /**
+   * The cookie naming the browser that asked: random, held as long as a link lives. `__Host-` over https, so `Path=/`
+   * there; on plain http, sent only to the link's directory.
+   */
   const binderName = `${gate.cookieName}_pending`
   const binderOpts = (req: Request) => {
-    // A `__Host-` name requires `Path=/`; otherwise the link's directory, so the binder goes nowhere else.
     const link = new URL(linkFor(''), req.url).pathname
-    const path = binderName.startsWith('__Host-') ? '/' : link.slice(0, link.lastIndexOf('/') + 1) || '/'
-    return { name: binderName, ttlS, secure: isSecureRequest(req), path }
+    return { name: binderName, ttlS, secure: isSecureRequest(req), path: link.slice(0, link.lastIndexOf('/') + 1) || '/' }
   }
 
   /**

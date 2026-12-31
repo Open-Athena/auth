@@ -21,7 +21,7 @@
 import { b64uEncode } from './base64.js'
 import { pseudonym } from '../client/identity.js'
 import type { AccountView, AccountsResponse, IncomingView } from './http.js'
-import { clearCookie, emailSub, grantSub, inspectSessionClaims, isSecureRequest, parseSub, readCookie } from './session.js'
+import { clearCookie, emailSub, grantSub, inspectSessionClaims, isSecureRequest, parseSub, readCookie, sessionCookie } from './session.js'
 import type { EmailProof, RetainedBinding, RetainedBrowser, RetainedSession, RetainedStore } from './retained-store.js'
 import type { PendingAuthStore } from './store.js'
 import { SELECTION_CONTEXT_HEADER, type SelectionContext, parseSelectionContext, serializeSelectionContext } from './selection-context.js'
@@ -113,11 +113,9 @@ export function retainedMode(opts: RetainedOptions, deps: Deps) {
   }
 
   const sec = (ms: number) => Math.floor(ms / 1000)
-  const cookieAttrs = (req: Request, maxAge: number) =>
-    `HttpOnly;${isSecureRequest(req) ? ' Secure;' : ''} SameSite=Lax; Path=/; Max-Age=${maxAge}`
   const handleSetCookie = (req: Request, handle: string, browser: RetainedBrowser, nowS: number) =>
-    `${handleCookie}=${handle}; ${cookieAttrs(req, Math.max(0, browser.expiresAt - nowS))}`
-  const clearHandle = (req: Request) => `${handleCookie}=; ${cookieAttrs(req, 0)}`
+    sessionCookie(handle, { name: handleCookie, ttlS: Math.max(0, browser.expiresAt - nowS), secure: isSecureRequest(req) })
+  const clearHandle = (req: Request) => clearCookie({ name: handleCookie, secure: isSecureRequest(req) })
   const clearLegacy = (req: Request) => clearCookie({ name: deps.gateCookie, secure: isSecureRequest(req) })
 
   /** Signing out of logins revokes the email sign-ins they name, so the sign-in is as over as the login. */

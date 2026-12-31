@@ -21,7 +21,7 @@
  * bounce, never a loop.
  */
 import type { Gate } from '../core/gate.js'
-import { clearCookie, isSecureRequest, readCookie, sessionCookie, signSession, verifySession } from '../core/session.js'
+import { clearCookie, cookieWireName, isSecureRequest, readCookie, sessionCookie, signSession, verifySession } from '../core/session.js'
 import { oidcCallback, type OidcOptions, oidcStart, redirectFromOrigin } from './oidc.js'
 
 /** The vars that configure the broker: the issuer and a client (any unset = not configured). The preview pair is the
@@ -62,7 +62,7 @@ export type OaLoginCfg = OidcCfg & Required<Pick<OidcOptions, 'provider' | 'nonc
 export interface OaLoginHost extends OaLoginPaths {
   /** A PR preview's branch host: the preview client with a redirect on the request's own origin, or nothing. */
   preview?: boolean
-  /** The nonce cookie's name (default `OA_NONCE_COOKIE`), e.g. a `__Host-` one on https. */
+  /** The nonce cookie's base name (default `OA_NONCE_COOKIE`), `__Host-` over https like every cookie here. */
   nonceCookieName?: string
   /** The adapter's account-hint cookie for broker sign-ins (e.g. `OA_HINT_COOKIE`): what `rememberAccount` reads the
    *  address from, and the `login_hint` a later attempt sends. Default none. */
@@ -121,8 +121,9 @@ export async function rememberAccount(
   request: Request,
   { hintCookie, whoCookie, secret }: { hintCookie: string, whoCookie: string, secret: string },
 ): Promise<Response> {
-  const set = setCookiesOf(res).find(c => c.startsWith(`${hintCookie}=`))
-  const raw = set?.slice(hintCookie.length + 1).split(';')[0]
+  const hint = cookieWireName(hintCookie, isSecureRequest(request))
+  const set = setCookiesOf(res).find(c => c.startsWith(`${hint}=`))
+  const raw = set?.slice(hint.length + 1).split(';')[0]
   if (!raw) return res
   let email: string
   try { email = decodeURIComponent(raw).trim().toLowerCase() } catch { return res }
@@ -237,11 +238,12 @@ export const markedSignedOut = (request: Request, configured: boolean, res: Resp
 export const resumed = (request: Request, res: Response): Response =>
   readCookie(request, SKIP_COOKIE) ? withCookie(res, clearCookie({ name: SKIP_COOKIE, secure: isSecureRequest(request) })) : res
 
-/** Any route's response: one minting the session `sessionCookieName` (every sign-in path converges on it) also clears
- *  the no-attempt state. Everything else, and everything on an unconfigured deployment, is `res` itself. */
+/** Any route's response: one minting the session `sessionCookieName` (its base name, as the gate was given it: every
+ *  sign-in path converges on it) also clears the no-attempt state. Everything else, and everything on an unconfigured
+ *  deployment, is `res` itself. */
 export function clearedOnSignIn(request: Request, sessionCookieName: string, configured: () => boolean, res: Response): Response {
   if (!readCookie(request, SKIP_COOKIE)) return res
-  const name = `${sessionCookieName}=`
+  const name = `${cookieWireName(sessionCookieName, isSecureRequest(request))}=`
   const minted = setCookiesOf(res).some(c => c.startsWith(name) && !c.startsWith(`${name};`))
   return minted && configured() ? resumed(request, res) : res
 }

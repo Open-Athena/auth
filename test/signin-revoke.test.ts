@@ -22,7 +22,7 @@ const TTL_S = 30 * 24 * 3600
 const USER = 'user@openathena.ai'
 const ADMIN = 'boss@openathena.ai'
 const SUB = emailSub(USER)
-const CLEARED = 'oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
+const CLEARED = '__Host-oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0'
 
 let db: D1Database
 let sent: EmailMessage[]
@@ -31,9 +31,9 @@ let gate: Gate
 let flow: ReturnType<typeof emailCodeAuth>
 
 const setCookies = (res: Response): string[] => (res.headers as unknown as { getSetCookie(): string[] }).getSetCookie()
-/** `oa_auth=<value>` out of `Set-Cookie`s. */
-const sessionOf = (cookies: string[]): string => cookies.find(c => c.startsWith('oa_auth='))!.split(';')[0]!
-const claimsOf = (cookie: string) => verifySessionClaims(cookie.slice('oa_auth='.length), SECRET, NOW)
+/** `__Host-oa_auth=<value>` out of `Set-Cookie`s. */
+const sessionOf = (cookies: string[]): string => cookies.find(c => c.startsWith('__Host-oa_auth='))!.split(';')[0]!
+const claimsOf = (cookie: string) => verifySessionClaims(cookie.slice('__Host-oa_auth='.length), SECRET, NOW)
 const page = (cookie?: string) => new Request('https://app.test/reports', cookie ? { headers: { Cookie: cookie } } : {})
 /** Who a cookie is now: the address, or why it's no one. */
 async function who(cookie: string, g: Gate = gate): Promise<string | null> {
@@ -64,7 +64,7 @@ function delivered(): { code: string; token: string } {
 async function start(f = flow): Promise<{ id: string; binder: string }> {
   const res = await f.start({ request: new Request('https://app.test/auth/email/start', { method: 'POST', body: JSON.stringify({ email: USER }) }) })
   const { id } = (await res.json()) as { id: string }
-  return { id, binder: setCookies(res).find(c => c.startsWith('oa_auth_pending='))!.split(';')[0]! }
+  return { id, binder: setCookies(res).find(c => c.startsWith('__Host-oa_auth_pending='))!.split(';')[0]! }
 }
 const openLink = (binder: string, f = flow) =>
   f.verifyLink({ request: new Request(`https://app.test/auth/email/link?token=${delivered().token}`, { headers: { Cookie: binder } }) })
@@ -133,7 +133,7 @@ describe.each([
     const { id, binder } = await start()
     expect(await gate.revokeSignIn(id, NOW)).toBe(true)
     const link = await openLink(binder)
-    expect({ status: link.status, h1: /<h1>(.*?)<\/h1>/.exec(await link.text())![1], session: setCookies(link).filter(c => c.startsWith('oa_auth=')) }).toEqual({
+    expect({ status: link.status, h1: /<h1>(.*?)<\/h1>/.exec(await link.text())![1], session: setCookies(link).filter(c => c.startsWith('__Host-oa_auth=')) }).toEqual({
       status: 200,
       h1: 'This sign-in link has expired or was already used',
       session: [],
@@ -153,7 +153,7 @@ describe.each([
   it('a session naming no sign-in (SSO, or minted before this) works as before', async () => {
     const sso = sessionOf((await gate.signIn(USER, page(), NOW))!.cookies)
     expect(await claimsOf(sso)).toEqual({ sub: SUB, iat: NOW_S, exp: NOW_S + TTL_S })
-    const before = `oa_auth=${await signSession(SUB, SECRET, NOW)}`
+    const before = `__Host-oa_auth=${await signSession(SUB, SECRET, NOW)}`
     expect([await who(sso), await who(before)]).toEqual([USER, USER])
     // Signing out of one has nothing to revoke.
     expect(await gate.signOutCookies(page(sso), null, NOW)).toEqual([CLEARED])
@@ -161,8 +161,8 @@ describe.each([
 
   it("refuses a session naming another address's sign-in, or one that's gone", async () => {
     const { id } = await byLink()
-    const other = `oa_auth=${await signSession(emailSub('other@openathena.ai'), SECRET, NOW, TTL_S, { src: id })}`
-    const gone = `oa_auth=${await signSession(SUB, SECRET, NOW, TTL_S, { src: 'gone' })}`
+    const other = `__Host-oa_auth=${await signSession(emailSub('other@openathena.ai'), SECRET, NOW, TTL_S, { src: id })}`
+    const gone = `__Host-oa_auth=${await signSession(SUB, SECRET, NOW, TTL_S, { src: 'gone' })}`
     expect([await who(other), await who(gone)]).toEqual(['invalid', 'invalid'])
     expect((await log()).slice(1)).toEqual([
       { event: 'deny', session_sub: 'e:other@openathena.ai', reason: 'invalid' },

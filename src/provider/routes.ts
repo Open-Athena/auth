@@ -10,6 +10,7 @@
  */
 import { b64uDecodeString, b64uEncode } from '../core/base64.js'
 import type { Gate } from '../core/gate.js'
+import { isSecureRequest, readCookie, sessionCookie } from '../core/session.js'
 import { generateToken, hashToken } from '../core/tokens.js'
 import { type KeySet, keySet, type SigningJwk } from './keys.js'
 import { isHostedAvatar, pictureResponse, pictureTickets } from './picture.js'
@@ -137,6 +138,8 @@ const sec = (ms: number) => Math.floor(ms / 1000)
 export const PREVIEW_CONSENT_TTL_S = 7 * 86400
 export const PREVIEW_CONSENT_MAX_TTL_S = 30 * 86400
 const PREVIEW_CONSENT_MAX = 20
+/** The preview consents a browser remembers (`__Host-` over https, like every cookie the library sets). */
+const CONSENT_COOKIE = 'oa_preview_ok'
 
 /** What's wrong with this `previewConsentTtlS`, or null. */
 export const previewConsentTtlProblem = (ttl: unknown): string | null =>
@@ -173,14 +176,6 @@ const json = (body: unknown, status = 200, headers: Record<string, string> = {})
 /** An error the browser sees here, because there's no trustworthy place to send it. */
 const page = (status: number, message: string): Response =>
   new Response(`${message}\n`, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })
-
-function cookieValue(req: Request, name: string): string | null {
-  for (const part of (req.headers.get('cookie') ?? '').split(';')) {
-    const i = part.indexOf('=')
-    if (i > 0 && part.slice(0, i).trim() === name) return part.slice(i + 1).trim()
-  }
-  return null
-}
 
 const redirect = (location: string, cookies: string[] = []): Response => {
   const headers = new Headers({ location, 'cache-control': 'no-store' })
@@ -321,12 +316,10 @@ export function oidcProviderRoutes(opts: ProviderOptions) {
   const ks = () => (keys ??= keySet(opts.keys))
   const scopesSupported = [...STANDARD_SCOPES, ...(opts.scopes ?? [])]
   const tickets = pictureTickets(subjectSecret)
-  const secure = new URL(issuer).protocol === 'https:'
-  const consentCookieName = `${secure ? '__Host-' : ''}oa_preview_ok`
 
   /** The unexpired preview consents this browser carries, if its cookie is ours. */
   async function previewConsents(req: Request, nowS: number): Promise<PreviewConsent[]> {
-    const raw = cookieValue(req, consentCookieName)
+    const raw = readCookie(req, CONSENT_COOKIE)
     const dot = raw?.lastIndexOf('.') ?? -1
     if (!raw || dot < 0) return []
     const body = raw.slice(0, dot)
@@ -339,10 +332,10 @@ export function oidcProviderRoutes(opts: ProviderOptions) {
     }
   }
 
-  async function previewConsentCookie(list: PreviewConsent[]): Promise<string> {
+  async function previewConsentCookie(req: Request, list: PreviewConsent[]): Promise<string> {
     const body = b64uEncode(enc.encode(JSON.stringify(list.slice(-PREVIEW_CONSENT_MAX))))
     const value = `${body}.${await hmac(subjectSecret, `preview-consent:${body}`)}`
-    return `${consentCookieName}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${PREVIEW_CONSENT_MAX_TTL_S}${secure ? '; Secure' : ''}`
+    return sessionCookie(value, { name: CONSENT_COOKIE, ttlS: PREVIEW_CONSENT_MAX_TTL_S, secure: isSecureRequest(req) })
   }
 
   /** What a preview client's host is, from its admin-set source: shown on the consent page. */
@@ -527,7 +520,7 @@ ${contextHtml(context)}<form method="post" action="${esc(`${url.pathname}${url.s
         if (decision === 'deny') return fail('access_denied')
         if (decision !== 'allow') return prompts.has('none') ? fail('interaction_required') : previewConsentPage(url, client, email, redirectUri, context, ttlS)
         // With a TTL of 0 there's nothing to remember.
-        if (ttlS) cookies.push(await previewConsentCookie([...held.filter(c => !mine(c)), { s: sub, c: client.id, h: host, t: nowS }]))
+        if (ttlS) cookies.push(await previewConsentCookie(req, [...held.filter(c => !mine(c)), { s: sub, c: client.id, h: host, t: nowS }]))
       }
     }
 

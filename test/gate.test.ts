@@ -81,7 +81,7 @@ describe('redeem', () => {
     if (!res.ok) throw new Error(`expected redeem to succeed, got ${res.reason}`)
 
     expect([res.grant.redeems, res.grant.firstUsedAt, res.grant.lastUsedAt]).toEqual([1, NOW_S, NOW_S])
-    expect(res.cookie).toMatch(/^oa_auth=[\w-]+\.[\w-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=2592000$/)
+    expect(res.cookie).toMatch(/^__Host-oa_auth=[\w-]+\.[\w-]+; HttpOnly; Secure; SameSite=Lax; Path=\/; Max-Age=2592000$/)
     expect(logged(audit.events)).toEqual([
       { event: 'mint', grantId: grant.id, sessionSub: 'e:boss@openathena.ai', path: null, reason: null },
       { event: 'redeem', grantId: grant.id, sessionSub: `g:${grant.id}`, path: '/r', reason: null },
@@ -290,7 +290,7 @@ describe('authenticate — SSO sessions', () => {
     audit.events.length = 0
     const results = await Promise.all([
       g.authenticate(withCookie(cookiePair(signedIn!.cookie)), NOW + 31 * DAY),
-      g.authenticate(withCookie('oa_auth=garbage'), NOW),
+      g.authenticate(withCookie('__Host-oa_auth=garbage'), NOW),
       g.authenticate(req(), NOW),
     ])
     expect(results).toEqual([null, null, null])
@@ -304,7 +304,7 @@ describe('signOut', () => {
     const signedIn = await g.signIn('staff@openathena.ai', req(), NOW)
     audit.events.length = 0
     expect(await g.signOut(req('/auth/logout'), signedIn!.auth, NOW)).toBe(
-      'oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0',
+      '__Host-oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0',
     )
     expect(logged(audit.events)).toEqual([
       { event: 'signout', grantId: null, sessionSub: 'e:staff@openathena.ai', path: '/auth/logout', reason: null },

@@ -2,6 +2,18 @@
 
 From the `hccs.dev` session, 2026-12-31.
 
+**Status: done** (2026-12-31). What changed from the plan below:
+- **`readCookie`, `sessionCookie` and `clearCookie` resolve names themselves** (`cookieWireName`). OA's consumers call all three with base names: disky's site, fleet and pages-kit do, beside its own opt-in `AUTH_HOST_COOKIES` scheme. Resolving inside the helpers keeps code like that consistent with the library without changes. `hostPrefix: false` on all three takes a name exactly, for a cookie of the app's own.
+- **The rule is "prefix if `Secure`" (on a read: if the request is https), and a `__Host-` cookie is always `Path=/`.** `sessionCookie` forces `Path=/` for a `__Host-` name, so the binder still passes its link directory and gets it only on http. The plan's "prefix iff `Secure` and `Path=/`" couldn't be matched on a read, which can't see the path.
+- **No `hostPrefix: false` on `createGate` or the adapters**: no consumer needs one.
+- **Leftover bare cookies are expired**, host-only, by the gate's sign-in, redemption and sign-out over https: the session cookie, and a retained login's handle.
+- The provider's consent cookie is named per request (`isSecureRequest`), not from the issuer's protocol. The broker passes plain `oa_login`.
+- Tests: `test/host-prefix.test.ts` (every cookie on the way to a sign-in, https and http; a `__Host-` `cookieName` as is; a bare-named session signs no one in; leftovers), `test/session.test.ts` (the helpers), `test/oidc.test.ts` (a nonce only under the bare name fails), `test/oa-login.test.ts` (`clearedOnSignIn` and `rememberedAccount` with base names).
+- Checked in headless Chromium against the demo over local https (`wrangler pages dev dist --local-protocol https`):
+  - Share-link and emailed-link sign-ins set only `__Host-` cookies (`Secure`, `Path=/`, host-only), apart from the demo's own outbox cookie.
+  - The binder is `__Host-oa_demo_view_pending` with `Path=/`, and the link signs in at once in the browser that asked.
+  - A second browser holding the same values under bare names gets the wall.
+
 ## Context
 
 Every cookie the library sets is host-only (no `Domain`), but by default under a bare name: `oa_auth`, `oa_oidc`, `oa_login_nonce`, and so on. A sibling subdomain of the same registrable domain can set a cookie with the same name and `Domain=<registrable domain>`, and the browser then sends it to the app as well ("cookie tossing"). `readCookie` returns the first match, and a sibling can get its cookie ordered first by giving it a longer `Path`.
@@ -51,7 +63,7 @@ A consumer who doesn't opt in gets bare names. This spec makes `__Host-` the def
 
 ## Implementation notes
 
-- **Decide in one place.** Put the rule in `src/core/session.ts`: prefix if and only if the cookie is `Secure` and `Path=/`. Set and read must agree, so tie both to the request (`isSecureRequest(req)`), as `Secure` already is. Watch callers of `sessionCookie` / `clearCookie` that omit `secure` (it defaults to true): today they set `Secure` even on http, so they'd get a prefixed name that an http read wouldn't look for.
+- **Decide in one place.** Put the rule in `src/core/session.ts`: prefix if and only if the cookie is `Secure` and `Path=/` (as built: prefix if `Secure`, and a `__Host-` cookie is always `Path=/`; see Status). Set and read must agree, so tie both to the request (`isSecureRequest(req)`), as `Secure` already is. Watch callers of `sessionCookie` / `clearCookie` that omit `secure` (it defaults to true): today they set `Secure` even on http, so they'd get a prefixed name that an http read wouldn't look for.
 - **`readCookie` itself, or a new reader?** Making `readCookie` resolve the name is simplest for callers, but it changes an exported function's meaning; the alternative is a raw `readCookie` plus a resolving reader. No HCCS, make-it-so or EPC code calls `readCookie`, `sessionCookie`, `clearCookie` or `isSecureRequest` directly. Checked 2026-12-31 in `~/c/hccs/funds/functions`, `~/c/hccs/odo/worker`, `~/c/rac/make-it-so/src` and `~/c/epc/www`; check OA's consumers before deciding.
 - `gate.cookieName` is how `email-codes.ts` names the binder. Keep exposing the base name, and resolve it per request.
 - Then drop the by-hand prefixes (broker, provider consent cookie) and the `startsWith('__Host-')` branch in `email-codes.ts`, in favor of the shared rule.

@@ -125,7 +125,7 @@ describe('oidcStart', () => {
       'openid email profile',
     ])
     // The nonce is in the URL *and* in a cookie — that pairing is the CSRF defence.
-    expect(res.headers.get('set-cookie')).toContain(`oa_oidc=${p.get('nonce')}`)
+    expect(res.headers.get('set-cookie')).toContain(`__Host-oa_oidc=${p.get('nonce')}`)
   })
 
   it('collapses an off-site `next` to `/` before signing it into the state', async () => {
@@ -178,9 +178,9 @@ describe('oidcCallback', () => {
 
     const cookies = setCookies(res)
     expect([res.status, res.headers.get('location')]).toEqual([302, '/reports'])
-    expect(cookies.some(c => c.startsWith('oa_auth='))).toBe(true)
+    expect(cookies.some(c => c.startsWith('__Host-oa_auth='))).toBe(true)
     // The nonce cookie is spent, and cleared rather than left to expire.
-    expect(cookies.some(c => c.startsWith('oa_oidc=') && c.includes('Max-Age=0'))).toBe(true)
+    expect(cookies.some(c => c.startsWith('__Host-oa_oidc=') && c.includes('Max-Age=0'))).toBe(true)
   })
 
   it('refuses a state that was issued to a different browser', async () => {
@@ -192,8 +192,19 @@ describe('oidcCallback', () => {
     const token = await idToken({ email: 'staff@openathena.ai', email_verified: true, nonce })
 
     const withoutCookie = await callback(attacker.state, null, token)
-    const withOtherCookie = await callback(attacker.state, 'oa_oidc=some-other-nonce', token)
+    const withOtherCookie = await callback(attacker.state, '__Host-oa_oidc=some-other-nonce', token)
     expect([withoutCookie.status, withOtherCookie.status]).toEqual([400, 400])
+  })
+
+  it('refuses a nonce that arrives only under the bare name, as a sibling subdomain could plant it', async () => {
+    // The attacker's own flow, its nonce tossed into the victim's browser as `oa_oidc` with `Domain=<parent>`.
+    const attacker = await start('/reports')
+    const nonce = attacker.cookie.split('=')[1]!
+    const token = await idToken({ email: 'staff@openathena.ai', email_verified: true, nonce })
+    const [tossed, own] = [await callback(attacker.state, `oa_oidc=${nonce}`, token), await callback(attacker.state, attacker.cookie, token)]
+    expect([attacker.cookie.split('=')[0], tossed.status, tossed.headers.get('x-oidc-reason'), own.status]).toEqual([
+      '__Host-oa_oidc', 400, 'state was not issued to this browser', 302,
+    ])
   })
 
   it('refuses an id_token answering someone else’s nonce', async () => {
@@ -233,14 +244,14 @@ describe('oidcCallback', () => {
     // request-access form with an address Google vouched for rather than one
     // the visitor typed.
     expect([res.status, res.headers.get('location')]).toEqual([302, '/?denied=stranger%40example.com'])
-    expect(setCookies(res).some(c => c.startsWith('oa_auth='))).toBe(false)
+    expect(setCookies(res).some(c => c.startsWith('__Host-oa_auth='))).toBe(false)
   })
 
   it('refuses a state that is merely a valid session cookie', async () => {
     // The two token types share a secret and must stay mutually inert.
     const signedIn = await gate.signIn('staff@openathena.ai', new Request('https://app.test/'))
     const sessionValue = signedIn!.cookie.split(';')[0]!.split('=')[1]!
-    const res = await callback(sessionValue, 'oa_oidc=whatever', null)
+    const res = await callback(sessionValue, '__Host-oa_oidc=whatever', null)
     expect(res.status).toBe(400)
   })
 
@@ -276,7 +287,7 @@ describe('oidcCallback', () => {
     // no grant exists whose id is a nonce. Defence in depth, so stated as
     // such rather than credited to one guard.
     const { state } = await start()
-    const auth = await gate.authenticate(new Request('https://app.test/', { headers: { Cookie: `oa_auth=${state}` } }))
+    const auth = await gate.authenticate(new Request('https://app.test/', { headers: { Cookie: `__Host-oa_auth=${state}` } }))
     expect(auth).toBe(null)
   })
 
@@ -302,7 +313,7 @@ describe('PKCE and provider errors', () => {
       return providerFetch(token)(input, init)
     }) as typeof globalThis.fetch
     const cb = await oidcCallback(opts(capture))({
-      request: new Request(`https://app.test/auth/google/callback?code=abc&state=${encodeURIComponent(p.get('state')!)}`, { headers: { Cookie: `oa_oidc=${nonce}` } }),
+      request: new Request(`https://app.test/auth/google/callback?code=abc&state=${encodeURIComponent(p.get('state')!)}`, { headers: { Cookie: `__Host-oa_oidc=${nonce}` } }),
     })
     expect(cb.headers.get('location')).toBe('/reports')
     const verifier = tokenForm!.get('code_verifier')!
@@ -324,14 +335,14 @@ describe('PKCE and provider errors', () => {
       })
     const res = await cb('login_required')
     expect([res.status, res.headers.get('location')]).toEqual([302, '/reports?tab=2&sso=login_required'])
-    expect(setCookies(res).map(c => c.split(';')[0])).toEqual(['oa_oidc='])
+    expect(setCookies(res).map(c => c.split(';')[0])).toEqual(['__Host-oa_oidc='])
     expect((await cb('server_error')).headers.get('location')).toBe('/reports?tab=2&sso=error')
   })
 
   it('a provider error with a state from another browser is refused like any other', async () => {
     const { state } = await start()
     const res = await oidcCallback(opts(providerFetch(null)))({
-      request: new Request(`https://app.test/auth/google/callback?error=login_required&state=${encodeURIComponent(state)}`, { headers: { Cookie: 'oa_oidc=other' } }),
+      request: new Request(`https://app.test/auth/google/callback?error=login_required&state=${encodeURIComponent(state)}`, { headers: { Cookie: '__Host-oa_oidc=other' } }),
     })
     expect([res.status, res.headers.get('location')]).toEqual([400, null])
   })
@@ -345,7 +356,7 @@ describe('hostedDomain', () => {
     const res = await oidcCallback({ ...opts(providerFetch(token)), hostedDomain: 'openathena.ai' })({
       request: new Request(`https://app.test/auth/google/callback?code=abc&state=${encodeURIComponent(state)}`, { headers: { Cookie: cookie } }),
     })
-    return [res.headers.get('location'), setCookies(res).some(c => c.startsWith('oa_auth='))]
+    return [res.headers.get('location'), setCookies(res).some(c => c.startsWith('__Host-oa_auth='))]
   }
 
   it('admits a managed Workspace account, and denies a consumer account at the same address or another domain', async () => {
@@ -392,7 +403,7 @@ describe('googleOneTap', () => {
     // Handed to the browser, so it must not double as a sign-in — same property
     // as the redirect `state`.
     const nonce = await mintNonce()
-    const auth = await gate.authenticate(new Request('https://app.test/', { headers: { Cookie: `oa_auth=${nonce}` } }))
+    const auth = await gate.authenticate(new Request('https://app.test/', { headers: { Cookie: `__Host-oa_auth=${nonce}` } }))
     expect(auth).toBe(null)
   })
 
@@ -400,21 +411,21 @@ describe('googleOneTap', () => {
     const nonce = await mintNonce()
     const res = await verify(await idToken({ email: 'staff@openathena.ai', email_verified: true, nonce }), nonce)
     expect([res.status, ((await res.json()) as { ok: boolean }).ok]).toEqual([200, true])
-    expect(setCookies(res).some(c => c.startsWith('oa_auth='))).toBe(true)
+    expect(setCookies(res).some(c => c.startsWith('__Host-oa_auth='))).toBe(true)
   })
 
   it('bounces a verified stranger with the address, and mints nothing', async () => {
     const nonce = await mintNonce()
     const res = await verify(await idToken({ email: 'stranger@example.com', email_verified: true, nonce }), nonce)
     expect([res.status, await res.json()]).toEqual([401, { ok: false, denied: 'stranger@example.com' }])
-    expect(setCookies(res).some(c => c.startsWith('oa_auth='))).toBe(false)
+    expect(setCookies(res).some(c => c.startsWith('__Host-oa_auth='))).toBe(false)
   })
 
   it('refuses an unverified address', async () => {
     const nonce = await mintNonce()
     const res = await verify(await idToken({ email: 'staff@openathena.ai', email_verified: false, nonce }), nonce)
     expect(res.status).toBe(401)
-    expect(setCookies(res).some(c => c.startsWith('oa_auth='))).toBe(false)
+    expect(setCookies(res).some(c => c.startsWith('__Host-oa_auth='))).toBe(false)
   })
 
   it('refuses a credential minted for a different client', async () => {
@@ -463,7 +474,7 @@ describe('googleOneTap', () => {
  * gate method and its wiring into the two sign-in handlers.
  */
 describe('remembered account', () => {
-  const HINT = 'oa_google_hint=staff%40openathena.ai'
+  const HINT = '__Host-oa_google_hint=staff%40openathena.ai'
   /** The cookie pairs (`name=value`, attributes dropped) a response sets. */
   const pairs = (res: Response) => setCookies(res).map(c => c.split(';')[0]!)
   /** The provider params `oidcStart` sends, for a request carrying `cookie` at `path`. */
@@ -474,7 +485,7 @@ describe('remembered account', () => {
     const p = new URL(res.headers.get('location')!).searchParams
     return [p.get('login_hint'), p.get('prompt')]
   }
-  const history = (emails: unknown[], name = 'oa_google_hint') => `${name}_accounts=${encodeURIComponent(JSON.stringify(emails))}`
+  const history = (emails: unknown[], name = 'oa_google_hint') => `__Host-${name}_accounts=${encodeURIComponent(JSON.stringify(emails))}`
   async function hints(cookie = '', extra: object = {}) {
     const res = await googleOneTapNonce({ gate, ...extra })({ request: new Request('https://app.test/n', { headers: { Cookie: cookie } }) })
     const { nonce, ...body } = await res.json() as { nonce: string; loginHint?: string; loginHints?: string[] }
@@ -493,8 +504,8 @@ describe('remembered account', () => {
 
   it('remembers the account a redirect sign-in used, past the session, and hints it on the next start', async () => {
     const res = await signInVia('staff@openathena.ai')
-    expect(setCookies(res).filter(c => c.startsWith('oa_google_hint='))).toEqual([
-      'oa_google_hint=staff%40openathena.ai; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=34560000',
+    expect(setCookies(res).filter(c => c.startsWith('__Host-oa_google_hint='))).toEqual([
+      '__Host-oa_google_hint=staff%40openathena.ai; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=34560000',
     ])
     expect(await startParams('/auth/google', HINT)).toEqual(['staff@openathena.ai', null])
   })
@@ -504,7 +515,7 @@ describe('remembered account', () => {
   })
 
   it('hints nothing with no cookie, or a cookie that is not an address', async () => {
-    expect([await startParams('/auth/google', null), await startParams('/auth/google', 'oa_google_hint=nope')]).toEqual([
+    expect([await startParams('/auth/google', null), await startParams('/auth/google', '__Host-oa_google_hint=nope')]).toEqual([
       [null, null],
       [null, null],
     ])
@@ -512,12 +523,12 @@ describe('remembered account', () => {
 
   it('forgets the account when a sign-in is denied, so the next start shows the chooser', async () => {
     const res = await signInVia('stranger@example.com')
-    expect(pairs(res)).toEqual(['oa_oidc=', 'oa_google_hint=', 'oa_google_hint_accounts='])
+    expect(pairs(res)).toEqual(['__Host-oa_oidc=', '__Host-oa_google_hint=', '__Host-oa_google_hint_accounts='])
   })
 
   it('does none of it with `accountHintCookie: false`', async () => {
     const res = await signInVia('staff@openathena.ai', { accountHintCookie: false })
-    expect(pairs(res).map(c => c.split('=')[0])).toEqual(['oa_auth', 'oa_oidc'])
+    expect(pairs(res).map(c => c.split('=')[0])).toEqual(['__Host-oa_auth', '__Host-oa_oidc'])
     expect(await startParams('/auth/google', HINT, { accountHintCookie: false })).toEqual([null, null])
   })
 
@@ -549,7 +560,7 @@ describe('remembered account', () => {
         body: JSON.stringify({ credential: await idToken({ email: 'stranger@example.com', email_verified: true, nonce }), nonce }),
       }),
     })
-    expect([res.status, pairs(res)]).toEqual([401, ['oa_google_hint=', 'oa_google_hint_accounts=']])
+    expect([res.status, pairs(res)]).toEqual([401, ['__Host-oa_google_hint=', '__Host-oa_google_hint_accounts=']])
   })
 
   it('merges redirect successes in normalized MRU order, deduplicates and evicts the sixth account', async () => {
@@ -582,7 +593,7 @@ describe('remembered account', () => {
     expect(await hints()).toEqual({})
     expect(await hints(`${HINT}; ${cookie}`, { accountHintCookie: false })).toEqual({})
     expect(await hints(history([' OTHER@example.com '], 'custom'), { accountHintCookie: 'custom' })).toEqual({ loginHints: ['other@example.com'] })
-    expect(await hints('oa_google_hint=STAFF%40openathena.ai')).toEqual({ loginHint: 'staff@openathena.ai', loginHints: ['staff@openathena.ai'] })
+    expect(await hints('__Host-oa_google_hint=STAFF%40openathena.ai')).toEqual({ loginHint: 'staff@openathena.ai', loginHints: ['staff@openathena.ai'] })
   })
 
   it('does not trust remembered hints in place of provider authentication', async () => {
@@ -597,8 +608,8 @@ describe('remembered account', () => {
   })
 
   it.each(['%', '%5B', encodeURIComponent('{}'), encodeURIComponent('null'), 'x'.repeat(3001)])('ignores malformed or oversized history %s', async raw => {
-    expect(await hints(`oa_google_hint_accounts=${raw}`)).toEqual({})
-    expect(await hints(`${HINT}; oa_google_hint_accounts=${raw}`)).toEqual({ loginHint: 'staff@openathena.ai', loginHints: ['staff@openathena.ai'] })
+    expect(await hints(`__Host-oa_google_hint_accounts=${raw}`)).toEqual({})
+    expect(await hints(`${HINT}; __Host-oa_google_hint_accounts=${raw}`)).toEqual({ loginHint: 'staff@openathena.ai', loginHints: ['staff@openathena.ai'] })
   })
 
   it('validates entries, normalizes duplicates and limits email length', async () => {
@@ -607,7 +618,7 @@ describe('remembered account', () => {
     expect(await hints(history([null, 42, {}, 'bad', 'a@@example.com', 'a b@example.com', 'a\n@example.com', `${'a'.repeat(243)}@example.com`, ' ONE@example.com ', 'one@example.com', maxEmail]))).toEqual({
       loginHints: ['one@example.com', maxEmail],
     })
-    expect(await hints(`oa_google_hint=${encodeURIComponent('a'.repeat(255) + '@example.com')}`)).toEqual({})
+    expect(await hints(`__Host-oa_google_hint=${encodeURIComponent('a'.repeat(255) + '@example.com')}`)).toEqual({})
   })
 
   it('bounds encoded history even for maximally escaped addresses', async () => {
@@ -615,7 +626,7 @@ describe('remembered account', () => {
     const res = await signInVia(emails[0]!, {}, history(emails.slice(1)))
     const written = pairs(res).slice(2)
     expect(written).toEqual([
-      `oa_google_hint=${encodeURIComponent(emails[0]!)}`,
+      `__Host-oa_google_hint=${encodeURIComponent(emails[0]!)}`,
       history(emails.slice(0, 4)),
     ])
     expect(written[1]!.split('=')[1]!.length).toBeLessThanOrEqual(3000)
@@ -635,22 +646,22 @@ describe('remembered account', () => {
         }),
       })
     }
-    const cookie = `oa_google_hint=stranger%40example.com; ${history(['stranger@example.com', 'other@openathena.ai', 'staff@openathena.ai'])}`
+    const cookie = `__Host-oa_google_hint=stranger%40example.com; ${history(['stranger@example.com', 'other@openathena.ai', 'staff@openathena.ai'])}`
     const success = await run('staff@openathena.ai', cookie)
     expect(pairs(success).slice(flow === 'redirect' ? 2 : 1)).toEqual([HINT, history(['staff@openathena.ai', 'stranger@example.com', 'other@openathena.ai'])])
     const denied = await run('STRANGER@example.com', cookie)
     expect(pairs(denied)).toEqual([
-      ...(flow === 'redirect' ? ['oa_oidc='] : []),
-      'oa_google_hint=other%40openathena.ai', history(['other@openathena.ai', 'staff@openathena.ai']),
+      ...(flow === 'redirect' ? ['__Host-oa_oidc='] : []),
+      '__Host-oa_google_hint=other%40openathena.ai', history(['other@openathena.ai', 'staff@openathena.ai']),
     ])
     const unrelated = await run('unknown@example.com', `${HINT}; ${history(['staff@openathena.ai', 'other@openathena.ai'])}`)
     expect(pairs(unrelated).slice(flow === 'redirect' ? 1 : 0)).toEqual([HINT, history(['staff@openathena.ai', 'other@openathena.ai'])])
     const disabled = await run('stranger@example.com', cookie, { accountHintCookie: false })
-    expect(pairs(disabled)).toEqual(flow === 'redirect' ? ['oa_oidc='] : [])
+    expect(pairs(disabled)).toEqual(flow === 'redirect' ? ['__Host-oa_oidc='] : [])
     const disabledSuccess = await run('staff@openathena.ai', cookie, { accountHintCookie: false })
-    expect(pairs(disabledSuccess).map(pair => pair.split('=')[0])).toEqual(flow === 'redirect' ? ['oa_auth', 'oa_oidc'] : ['oa_auth'])
+    expect(pairs(disabledSuccess).map(pair => pair.split('=')[0])).toEqual(flow === 'redirect' ? ['__Host-oa_auth', '__Host-oa_oidc'] : ['__Host-oa_auth'])
     const custom = await run('staff@openathena.ai', history(['other@openathena.ai'], 'custom'), { accountHintCookie: 'custom' })
-    expect(pairs(custom).slice(flow === 'redirect' ? 2 : 1)).toEqual(['custom=staff%40openathena.ai', history(['staff@openathena.ai', 'other@openathena.ai'], 'custom')])
+    expect(pairs(custom).slice(flow === 'redirect' ? 2 : 1)).toEqual(['__Host-custom=staff%40openathena.ai', history(['staff@openathena.ai', 'other@openathena.ai'], 'custom')])
   })
 })
 

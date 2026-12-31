@@ -73,7 +73,7 @@ describe('`?key=-`', () => {
     const [, , link] = await t.step(`/sre?key=${token}`)
     const [status, location, cleared] = await t.step(`/sre?key=${CLEAR_KEY}&tab=2`, link ?? '')
     expect([status, location, cleared, (await t.gate.authenticateResult(t.page('/sre', cleared ?? ''))).auth]).toEqual([
-      302, '/sre?tab=2', 'oa_auth=', null,
+      302, '/sre?tab=2', '__Host-oa_auth=', null,
     ])
     expect((await t.log()).map(r => [r.event, r.sub, r.reason])).toEqual([
       ['mint', 'e:ryan@oa.test', null],

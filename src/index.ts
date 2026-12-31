@@ -67,6 +67,7 @@ export {
   DEFAULT_COOKIE_NAME,
   DEFAULT_SESSION_TTL_S,
   clearCookie,
+  cookieWireName,
   emailSub,
   grantSub,
   isSecureRequest,

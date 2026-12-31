@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { b64uDecodeString, b64uEncode } from '../src/core/base64.js'
 import {
   clearCookie,
+  cookieWireName,
   emailSub,
   grantSub,
   parseSub,
@@ -98,24 +99,61 @@ describe('subjects', () => {
 })
 
 describe('cookies', () => {
-  it('sets HttpOnly/Secure/SameSite=Lax with the session ttl', () => {
+  it('sets a `__Host-` name with HttpOnly/Secure/SameSite=Lax and the session ttl', () => {
     expect(sessionCookie('VALUE', { name: 'oa_auth', ttlS: 3600 })).toBe(
-      'oa_auth=VALUE; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600',
+      '__Host-oa_auth=VALUE; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=3600',
     )
   })
 
-  it('drops Secure for plain-http dev origins', () => {
+  it('keeps the bare name and drops Secure for plain-http dev origins', () => {
     expect(sessionCookie('VALUE', { name: 'oa_auth', ttlS: 3600, secure: false })).toBe(
       'oa_auth=VALUE; HttpOnly; SameSite=Lax; Path=/; Max-Age=3600',
     )
   })
 
   it('clears with Max-Age=0', () => {
-    expect(clearCookie({ name: 'oa_auth' })).toBe('oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0')
+    expect([clearCookie({ name: 'oa_auth' }), clearCookie({ name: 'oa_auth', secure: false })]).toEqual([
+      '__Host-oa_auth=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0',
+      'oa_auth=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0',
+    ])
+  })
+
+  it('takes a `__Host-` or `__Secure-` name as is, and a bare one exactly with `hostPrefix: false`', () => {
+    expect(['__Host-oa_login', '__host-x', '__Secure-y', 'oa_auth'].map(name => cookieWireName(name, true))).toEqual([
+      '__Host-oa_login', '__host-x', '__Secure-y', '__Host-oa_auth',
+    ])
+    expect([
+      sessionCookie('V', { name: '__Host-oa_login', ttlS: 60 }),
+      sessionCookie('V', { name: 'oa_auth', ttlS: 60, hostPrefix: false }),
+    ]).toEqual([
+      '__Host-oa_login=V; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=60',
+      'oa_auth=V; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=60',
+    ])
+  })
+
+  it('gives a `__Host-` cookie `Path=/`, and a bare one the path asked for', () => {
+    expect([
+      sessionCookie('V', { name: 'b', ttlS: 60, path: '/auth/email/' }),
+      sessionCookie('V', { name: 'b', ttlS: 60, path: '/auth/email/', secure: false }),
+    ]).toEqual([
+      '__Host-b=V; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=60',
+      'b=V; HttpOnly; SameSite=Lax; Path=/auth/email/; Max-Age=60',
+    ])
   })
 
   it('reads one cookie out of several, tolerating "=" in the value', () => {
-    const req = new Request('https://x.test/', { headers: { Cookie: 'a=1; oa_auth=v1.sig==; b=2' } })
+    const req = new Request('http://x.test/', { headers: { Cookie: 'a=1; oa_auth=v1.sig==; b=2' } })
     expect([readCookie(req, 'oa_auth'), readCookie(req, 'b'), readCookie(req, 'missing')]).toEqual(['v1.sig==', '2', null])
+  })
+
+  it('over https reads only the `__Host-` name, never the bare one a sibling subdomain could set', () => {
+    const both = new Request('https://x.test/', { headers: { Cookie: 'oa_auth=tossed; __Host-oa_auth=mine' } })
+    const bare = new Request('https://x.test/', { headers: { Cookie: 'oa_auth=tossed' } })
+    expect([
+      readCookie(both, 'oa_auth'),
+      readCookie(bare, 'oa_auth'),
+      readCookie(bare, 'oa_auth', { hostPrefix: false }),
+      readCookie(both, '__Host-oa_auth'),
+    ]).toEqual(['mine', null, 'tossed', 'mine'])
   })
 })
