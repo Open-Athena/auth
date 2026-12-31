@@ -54,16 +54,34 @@ export declare function inspectSessionClaims(value: string, secret: string, nowM
 }>;
 /** Returns the `sub` claim, or null if the value is malformed, forged, or expired. */
 export declare function verifySession(value: string, secret: string, nowMs: number): Promise<string | null>;
+/**
+ * A cookie's name as the browser holds it: `__Host-<name>` when the cookie is `Secure` (https), else `name`. A browser
+ * takes a `__Host-` cookie only from the host itself (`Secure`, `Path=/`, no `Domain`), so a sibling subdomain can't
+ * plant one this app would read ("cookie tossing": a session of its own, a sign-in's nonce, a binder). Plain http (local
+ * dev) can't set `Secure`, so the name stays bare there. A name that already starts with `__Host-` or `__Secure-` is
+ * used as is. `sessionCookie`, `clearCookie` and `readCookie` all apply this, so callers pass base names.
+ */
+export declare function cookieWireName(name: string, secure: boolean): string;
 export interface CookieOpts {
+    /** The base name (see `cookieWireName`). */
     name?: string;
     ttlS?: number;
     /** Defaults to true; pass the request's protocol so http://localhost still works. */
     secure?: boolean;
     sameSite?: 'Lax' | 'Strict' | 'None';
+    /** For a bare name (plain http, or `hostPrefix: false`): a `__Host-` cookie is always `Path=/`, as the prefix requires. */
     path?: string;
+    /** `false`: `name` exactly as given, for a cookie of the app's own (default true: `cookieWireName`). */
+    hostPrefix?: boolean;
 }
 export declare function sessionCookie(value: string, opts?: CookieOpts): string;
 export declare function clearCookie(opts?: CookieOpts): string;
-export declare function readCookie(req: Request, name: string): string | null;
+/**
+ * The request's cookie `name`: under `__Host-<name>` over https (`cookieWireName`), never the bare name there, which a
+ * sibling subdomain could have set. `hostPrefix: false` reads `name` exactly, for a cookie of the app's own.
+ */
+export declare function readCookie(req: Request, name: string, opts?: {
+    hostPrefix?: boolean;
+}): string | null;
 /** `Secure` breaks cookies on plain-http dev origins, so derive it from the request. */
 export declare const isSecureRequest: (req: Request) => boolean;

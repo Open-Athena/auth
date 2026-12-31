@@ -20,7 +20,7 @@
  */
 import { b64uEncode } from './base64.js';
 import { pseudonym } from '../client/identity.js';
-import { clearCookie, emailSub, grantSub, inspectSessionClaims, isSecureRequest, parseSub, readCookie } from './session.js';
+import { clearCookie, emailSub, grantSub, inspectSessionClaims, isSecureRequest, parseSub, readCookie, sessionCookie } from './session.js';
 import { SELECTION_CONTEXT_HEADER, parseSelectionContext, serializeSelectionContext } from './selection-context.js';
 import { holderIdentity } from './types.js';
 import { generateId } from './tokens.js';
@@ -48,9 +48,8 @@ export function retainedMode(opts, deps) {
         return b64uEncode(await crypto.subtle.sign('HMAC', key, enc.encode(`oa-retained:${gateId}:${handle}`)));
     }
     const sec = (ms) => Math.floor(ms / 1000);
-    const cookieAttrs = (req, maxAge) => `HttpOnly;${isSecureRequest(req) ? ' Secure;' : ''} SameSite=Lax; Path=/; Max-Age=${maxAge}`;
-    const handleSetCookie = (req, handle, browser, nowS) => `${handleCookie}=${handle}; ${cookieAttrs(req, Math.max(0, browser.expiresAt - nowS))}`;
-    const clearHandle = (req) => `${handleCookie}=; ${cookieAttrs(req, 0)}`;
+    const handleSetCookie = (req, handle, browser, nowS) => sessionCookie(handle, { name: handleCookie, ttlS: Math.max(0, browser.expiresAt - nowS), secure: isSecureRequest(req) });
+    const clearHandle = (req) => clearCookie({ name: handleCookie, secure: isSecureRequest(req) });
     const clearLegacy = (req) => clearCookie({ name: deps.gateCookie, secure: isSecureRequest(req) });
     /** Signing out of logins revokes the email sign-ins they name, so the sign-in is as over as the login. */
     async function revokeSignIns(sessions, nowS) {

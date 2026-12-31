@@ -83,21 +83,40 @@ export async function inspectSessionClaims(value, secret, nowMs) {
 export async function verifySession(value, secret, nowMs) {
     return (await verifySessionClaims(value, secret, nowMs))?.sub ?? null;
 }
-function cookieAttrs({ secure = true, sameSite = 'Lax', path = '/' }, maxAge) {
-    return `HttpOnly;${secure ? ' Secure;' : ''} SameSite=${sameSite}; Path=${path}; Max-Age=${maxAge}`;
+/** A name that already carries a cookie prefix, used as is. Browsers match prefixes case-insensitively. */
+const PREFIXED = /^__(host|secure)-/i;
+const HOST_PREFIXED = /^__host-/i;
+/**
+ * A cookie's name as the browser holds it: `__Host-<name>` when the cookie is `Secure` (https), else `name`. A browser
+ * takes a `__Host-` cookie only from the host itself (`Secure`, `Path=/`, no `Domain`), so a sibling subdomain can't
+ * plant one this app would read ("cookie tossing": a session of its own, a sign-in's nonce, a binder). Plain http (local
+ * dev) can't set `Secure`, so the name stays bare there. A name that already starts with `__Host-` or `__Secure-` is
+ * used as is. `sessionCookie`, `clearCookie` and `readCookie` all apply this, so callers pass base names.
+ */
+export function cookieWireName(name, secure) {
+    return secure && !PREFIXED.test(name) ? `__Host-${name}` : name;
+}
+function setCookie(value, opts, maxAge) {
+    const { name = DEFAULT_COOKIE_NAME, secure = true, sameSite = 'Lax', hostPrefix = true } = opts;
+    const wire = hostPrefix ? cookieWireName(name, secure) : name;
+    const path = HOST_PREFIXED.test(wire) ? '/' : (opts.path ?? '/');
+    return `${wire}=${value}; HttpOnly;${secure ? ' Secure;' : ''} SameSite=${sameSite}; Path=${path}; Max-Age=${maxAge}`;
 }
 export function sessionCookie(value, opts = {}) {
-    const { name = DEFAULT_COOKIE_NAME, ttlS = DEFAULT_SESSION_TTL_S } = opts;
-    return `${name}=${value}; ${cookieAttrs(opts, ttlS)}`;
+    return setCookie(value, opts, opts.ttlS ?? DEFAULT_SESSION_TTL_S);
 }
 export function clearCookie(opts = {}) {
-    const { name = DEFAULT_COOKIE_NAME } = opts;
-    return `${name}=; ${cookieAttrs(opts, 0)}`;
+    return setCookie('', opts, 0);
 }
-export function readCookie(req, name) {
+/**
+ * The request's cookie `name`: under `__Host-<name>` over https (`cookieWireName`), never the bare name there, which a
+ * sibling subdomain could have set. `hostPrefix: false` reads `name` exactly, for a cookie of the app's own.
+ */
+export function readCookie(req, name, opts = {}) {
+    const wire = opts.hostPrefix === false ? name : cookieWireName(name, isSecureRequest(req));
     for (const part of (req.headers.get('Cookie') ?? '').split(';')) {
         const [k, ...v] = part.trim().split('=');
-        if (k === name)
+        if (k === wire)
             return v.join('=');
     }
     return null;

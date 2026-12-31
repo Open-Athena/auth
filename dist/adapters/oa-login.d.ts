@@ -59,7 +59,7 @@ export type OaLoginCfg = OidcCfg & Required<Pick<OidcOptions, 'provider' | 'nonc
 export interface OaLoginHost extends OaLoginPaths {
     /** A PR preview's branch host: the preview client with a redirect on the request's own origin, or nothing. */
     preview?: boolean;
-    /** The nonce cookie's name (default `OA_NONCE_COOKIE`), e.g. a `__Host-` one on https. */
+    /** The nonce cookie's base name (default `OA_NONCE_COOKIE`), `__Host-` over https like every cookie here. */
     nonceCookieName?: string;
     /** The adapter's account-hint cookie for broker sign-ins (e.g. `OA_HINT_COOKIE`): what `rememberAccount` reads the
      *  address from, and the `login_hint` a later attempt sends. Default none. */
@@ -121,8 +121,9 @@ export declare const attemptInFlight: (request: Request) => boolean;
 export declare const markedSignedOut: (request: Request, configured: boolean, res: Response) => Response;
 /** An explicit `/auth/oa` start's response, the no-attempt state cleared: the person has asked to sign in. */
 export declare const resumed: (request: Request, res: Response) => Response;
-/** Any route's response: one minting the session `sessionCookieName` (every sign-in path converges on it) also clears
- *  the no-attempt state. Everything else, and everything on an unconfigured deployment, is `res` itself. */
+/** Any route's response: one minting the session `sessionCookieName` (its base name, as the gate was given it: every
+ *  sign-in path converges on it) also clears the no-attempt state. Everything else, and everything on an unconfigured
+ *  deployment, is `res` itself. */
 export declare function clearedOnSignIn(request: Request, sessionCookieName: string, configured: () => boolean, res: Response): Response;
 /** `/auth/oa`: 302 to the broker, which signs the person in with Google (openathena.ai only) or, holding its own
  *  session, sends them straight back. `?next`, `?prompt`, `?account=choose` pass through. Not configured: 404. Without
