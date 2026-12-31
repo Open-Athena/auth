@@ -15,7 +15,7 @@ import { looksAutomated, PREVIEW_BOTS, previewBot } from './bots.js';
 import { AVATAR_SEED_PENDING, cleanName, normalizeSlackEmoji } from './profile.js';
 import { adminPolicy, firstMatch } from './policy.js';
 import { DEFAULT_RATE_LIMIT, cleanSubject, isEmailish, noopNotify, subjectName, } from './requests.js';
-import { DEFAULT_COOKIE_NAME, DEFAULT_SESSION_TTL_S, clearCookie, emailSub, grantSub, isSecureRequest, parseSub, readCookie, sessionCookie, signSession, inspectSessionClaims, } from './session.js';
+import { DEFAULT_COOKIE_NAME, DEFAULT_SESSION_TTL_S, clearCookie, cookieWireName, emailSub, grantSub, isSecureRequest, parseSub, readCookie, sessionCookie, signSession, inspectSessionClaims, } from './session.js';
 import { DEFAULT_DECISION_TTL_S, DEFAULT_REVERSAL_WINDOW_S, EMAIL_LINK_ACTOR, mayReverse, mintDecisionTokens, readDecisionToken, } from './decisions.js';
 import { ALL_SCOPES, formatScopes, holderIdentity } from './types.js';
 import { openToken, sealToken } from './token-vault.js';
@@ -160,7 +160,10 @@ export function createGate(opts) {
      * is told apart by its network and user agent.
      */
     async function browserSid(req, minted = []) {
-        const set = (name) => minted.map(c => c.split(';')[0]).find(c => c.startsWith(`${name}=`))?.slice(name.length + 1);
+        const set = (name) => {
+            const wire = cookieWireName(name, isSecureRequest(req));
+            return minted.map(c => c.split(';')[0]).find(c => c.startsWith(`${wire}=`))?.slice(wire.length + 1);
+        };
         for (const name of [...(retained ? [retained.handleCookie] : []), cookieName]) {
             const value = set(name) || readCookie(req, name);
             if (value)
@@ -438,7 +441,7 @@ export function createGate(opts) {
             const grant = (await store.byId(existing.id)) ?? existing;
             if (r.minted)
                 await logWithRequest(req, { event: 'redeem', grantId: grant.id, sessionSub: grantSub(grant.id) }, nowS, r.cookies);
-            return { ok: true, grant, auth: grantAuth(grant), cookie: r.cookies[0], cookies: r.cookies, selection: r.selection };
+            return { ok: true, grant, auth: grantAuth(grant), cookie: r.cookies[0], cookies: [...r.cookies, ...leftovers(req)], selection: r.selection };
         }
         const grant = await store.redeem(existing.id, nowS);
         if (!grant) {
@@ -452,7 +455,7 @@ export function createGate(opts) {
         const ttlS = grant.sessionTtlS ?? sessionTtlS;
         const cookie = cookieFor(req, await signSession(grantSub(grant.id), secret, nowMs, ttlS), ttlS);
         await logWithRequest(req, { event: 'redeem', grantId: grant.id, sessionSub: grantSub(grant.id) }, nowS, [cookie]);
-        return { ok: true, grant, auth: grantAuth(grant), cookie, cookies: [cookie] };
+        return { ok: true, grant, auth: grantAuth(grant), cookie, cookies: [cookie, ...leftovers(req)] };
     }
     /**
      * Would this address be admitted, and with what scopes? A pure policy check —
@@ -473,9 +476,12 @@ export function createGate(opts) {
         // Retained mode adds the login to this browser and selects it, keeping its others. Either way an email sign-in's
         // session (or login) names its row, when the gate keeps them, so it can be revoked.
         const src = emailSignIns && proof ? proof.pendingId : undefined;
-        const cookies = retained
-            ? await retained.signIn(req, email, nowMs, proof)
-            : [cookieFor(req, await signSession(emailSub(email), secret, nowMs, sessionTtlS, { src }), sessionTtlS)];
+        const cookies = [
+            ...(retained
+                ? await retained.signIn(req, email, nowMs, proof)
+                : [cookieFor(req, await signSession(emailSub(email), secret, nowMs, sessionTtlS, { src }), sessionTtlS)]),
+            ...leftovers(req),
+        ];
         // `reason`: how, and which sign-in (the id `revokeSignIn` takes).
         const how = proof ? { reason: `${proof.kind}:${proof.pendingId}` } : {};
         await logWithRequest(req, { event: 'signin', sessionSub: emailSub(email), ...how }, nowS, cookies);
@@ -492,7 +498,10 @@ export function createGate(opts) {
      * a stale one throws `RetainedLoginError`.
      */
     async function signOutCookies(req, auth = null, nowMs = Date.now()) {
-        const cookies = retained ? await retained.signOut(req, nowMs) : [clearCookie({ name: cookieName, secure: isSecureRequest(req) })];
+        const cookies = [
+            ...(retained ? await retained.signOut(req, nowMs) : [clearCookie({ name: cookieName, secure: isSecureRequest(req) })]),
+            ...leftovers(req),
+        ];
         // Signing out of an email sign-in revokes it, so a copy of the cookie is as signed out as this browser.
         if (!retained && emailSignIns) {
             const value = readCookie(req, cookieName);
@@ -512,6 +521,18 @@ export function createGate(opts) {
      */
     function expireCookie(req) {
         return clearCookie({ name: cookieName, secure: isSecureRequest(req) });
+    }
+    /**
+     * Over https, host-only clears for this gate's cookies still held under their bare names, from before they were
+     * `__Host-`. They're never read there (a sibling subdomain could have set them), but would otherwise ride every
+     * request until their own `Max-Age`. Sent with a sign-in, a redemption and a sign-out.
+     */
+    function leftovers(req) {
+        if (!isSecureRequest(req))
+            return [];
+        return [cookieName, ...(retained ? [retained.handleCookie] : [])]
+            .filter(name => cookieWireName(name, true) !== name && readCookie(req, name, { hostPrefix: false }) !== null)
+            .map(name => clearCookie({ name, hostPrefix: false }));
     }
     /**
      * Mint a share link. A `subject.avatar` that isn't already a copy (a profile

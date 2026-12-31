@@ -29,7 +29,7 @@ export { authRoutes } from './core/routes.js';
 export type { RouteOptions } from './core/routes.js';
 export { adminPolicy, allowlistPolicy, anyEmailPolicy, domainPolicy, firstMatch } from './core/policy.js';
 export type { EmailPolicy } from './core/policy.js';
-export { DEFAULT_COOKIE_NAME, DEFAULT_SESSION_TTL_S, clearCookie, emailSub, grantSub, isSecureRequest, parseSub, readCookie, sessionCookie, signSession, verifySession, verifySessionClaims, } from './core/session.js';
+export { DEFAULT_COOKIE_NAME, DEFAULT_SESSION_TTL_S, clearCookie, cookieWireName, emailSub, grantSub, isSecureRequest, parseSub, readCookie, sessionCookie, signSession, verifySession, verifySessionClaims, } from './core/session.js';
 export type { CookieOpts, SessionClaims } from './core/session.js';
 export { SELECTION_CONTEXT_HEADER, MAX_SELECTION_CONTEXT_LENGTH, serializeSelectionContext, parseSelectionContext, nextSelectionVersion, checkSelectionContext, } from './core/selection-context.js';
 export type { SelectionContext } from './core/selection-context.js';

@@ -1,4 +1,4 @@
-import { clearCookie, isSecureRequest, readCookie, sessionCookie, signSession, verifySession } from '../core/session.js';
+import { clearCookie, cookieWireName, isSecureRequest, readCookie, sessionCookie, signSession, verifySession } from '../core/session.js';
 import { oidcCallback, oidcStart, redirectFromOrigin } from './oidc.js';
 export const OA_START_PATH = '/auth/oa';
 export const OA_CALLBACK_PATH = '/auth/oa/callback';
@@ -46,8 +46,9 @@ const WHO_PREFIX = 'who:';
  *  ("Continue as …"), so only a browser that signed in as an address is shown that address's profile. Like Google's
  *  hints it outlives sign-out: it says who was here last, never who is here. */
 export async function rememberAccount(res, request, { hintCookie, whoCookie, secret }) {
-    const set = setCookiesOf(res).find(c => c.startsWith(`${hintCookie}=`));
-    const raw = set?.slice(hintCookie.length + 1).split(';')[0];
+    const hint = cookieWireName(hintCookie, isSecureRequest(request));
+    const set = setCookiesOf(res).find(c => c.startsWith(`${hint}=`));
+    const raw = set?.slice(hint.length + 1).split(';')[0];
     if (!raw)
         return res;
     let email;
@@ -158,12 +159,13 @@ export const attemptInFlight = (request) => readCookie(request, SKIP_COOKIE) ===
 export const markedSignedOut = (request, configured, res) => configured ? withCookie(res, skipCookie(request, 'signout', SIGNED_OUT_TTL_S)) : res;
 /** An explicit `/auth/oa` start's response, the no-attempt state cleared: the person has asked to sign in. */
 export const resumed = (request, res) => readCookie(request, SKIP_COOKIE) ? withCookie(res, clearCookie({ name: SKIP_COOKIE, secure: isSecureRequest(request) })) : res;
-/** Any route's response: one minting the session `sessionCookieName` (every sign-in path converges on it) also clears
- *  the no-attempt state. Everything else, and everything on an unconfigured deployment, is `res` itself. */
+/** Any route's response: one minting the session `sessionCookieName` (its base name, as the gate was given it: every
+ *  sign-in path converges on it) also clears the no-attempt state. Everything else, and everything on an unconfigured
+ *  deployment, is `res` itself. */
 export function clearedOnSignIn(request, sessionCookieName, configured, res) {
     if (!readCookie(request, SKIP_COOKIE))
         return res;
-    const name = `${sessionCookieName}=`;
+    const name = `${cookieWireName(sessionCookieName, isSecureRequest(request))}=`;
     const minted = setCookiesOf(res).some(c => c.startsWith(name) && !c.startsWith(`${name};`));
     return minted && configured() ? resumed(request, res) : res;
 }

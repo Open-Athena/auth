@@ -217,7 +217,7 @@ export function oidcCallback(opts) {
         const next = safeNext(rest.slice(sep + 1), '/');
         // The double-submit. A valid signature proves *we* minted this state; the
         // cookie proves it was minted for *this browser*.
-        const cookieNonce = readCookieValue(request, nonceCookie);
+        const cookieNonce = readCookie(request, nonceCookie);
         if (!cookieNonce || cookieNonce !== nonce)
             return deny('state was not issued to this browser');
         // The provider declined (a silent attempt with no session there, say):
@@ -305,17 +305,6 @@ export function oidcCallback(opts) {
     };
 }
 const deny = (why) => new Response(`sign-in failed\n`, { status: 400, headers: { 'cache-control': 'no-store', 'x-oidc-reason': why } });
-function readCookieValue(req, name) {
-    const raw = req.headers.get('Cookie');
-    if (!raw)
-        return null;
-    for (const part of raw.split(';')) {
-        const i = part.indexOf('=');
-        if (i > 0 && part.slice(0, i).trim() === name)
-            return part.slice(i + 1).trim();
-    }
-    return null;
-}
 const ONETAP_PREFIX = 'onetap:';
 /**
  * `GET` handler → `{ nonce, loginHint?, loginHints? }`. The page passes `nonce` to
