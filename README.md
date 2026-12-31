@@ -160,7 +160,7 @@ A browser takes a `__Host-` cookie only from the host itself (`Secure`, `Path=/`
 
 Base names stay the interface: pass `cookieName: 'hccs_funds'`, `clearedOnSignIn(req, 'hccs_funds', …)`, `nonceCookieName` and so on as before. `sessionCookie`, `clearCookie` and `readCookie` resolve them per request (`cookieWireName`), and give a `__Host-` cookie `Path=/`. A name already `__Host-` or `__Secure-` is used as is. `hostPrefix: false` (on all three) takes a name exactly, for a cookie of the app's own.
 
-**Upgrading signs everyone out once.** Over https a session is read only under `__Host-<name>`: falling back to the bare name would accept exactly the cookie a sibling could plant. The gate's next sign-in, redemption or sign-out also expires a leftover bare session (or retained handle) cookie, host-only, so it doesn't ride every request until its `Max-Age`. A sign-in in flight across the upgrade (its nonce or binder set under the old name) fails once and starts over.
+**Upgrading signs everyone out once** if the app's session cookie had a bare name over https. Over https a session is read only under `__Host-<name>`: falling back to the bare name would accept exactly the cookie a sibling could plant. An app that already passed a `__Host-` name (the broker's `__Host-oa_login`) keeps its sessions. The gate's next sign-in, redemption or sign-out also expires a leftover bare session (or retained handle) cookie, host-only, so it doesn't ride every request until its `Max-Age`. A sign-in in flight across the upgrade (its nonce or binder set under the old name) fails once and starts over.
 
 ## Vue
 
