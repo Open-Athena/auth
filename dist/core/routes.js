@@ -122,7 +122,7 @@ export async function allowForLink(store, email, scopes, { note, addedBy }) {
 }
 export function authRoutes(gate, opts = {}) {
     const reply = (_route, data, headers = {}) => json(data, 200, headers);
-    const { basePath = '/api/auth', adminScope = 'admin', audit, allowlist, sync, creatorOf = defaultCreator, scopeToCreator, honeypotField = 'website', decisionPage, decisionAppName, } = opts;
+    const { basePath = '/api/auth', adminScope = gate.adminScope, audit, allowlist, sync, creatorOf = defaultCreator, scopeToCreator, honeypotField = 'website', decisionPage, decisionAppName, } = opts;
     return async function handle(req) {
         const url = new URL(req.url);
         if (url.pathname !== basePath && !url.pathname.startsWith(`${basePath}/`))

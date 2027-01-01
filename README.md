@@ -398,6 +398,8 @@ if (!auth || !hasScope(auth, 'internal')) return new Response('nope', { status: 
 
 `authenticate` accepts a session cookie, `Authorization: Bearer <token>`, or `?key=<token>` — the latter two let curl and scripts skip the cookie exchange.
 
+**Admins.** `adminEmails` are always let in with `*`. A signed-in address is an admin (`auth.admin`, `admin` in `/whoami`, `when: 'admin'` in `<UserMenu>`) if it's listed there, or if `policy` grants it the admin scope (`admin` by default; `adminScope` renames it) or `*`. `authRoutes`' admin routes require the same scope, so the flag and the routes agree. A share link's `admin` is always false. `gate.isAdmin(email)` checks only the list.
+
 **Share links.** Mint one, hand out the raw token exactly once (only its hash is stored), and let the browser trade it for a session:
 
 ```ts
