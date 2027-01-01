@@ -1,7 +1,7 @@
 name: CI
 on:
   push:
-    branches: [main, rw/one-tap-auto-select, hccs]
+    branches: [main, rw/one-tap-auto-select, hccs, rac]
   pull_request:
 
 jobs:
@@ -76,3 +76,35 @@ jobs:
       - run: node scripts/verify-dist.mjs "$GITHUB_REPOSITORY" "$DIST_REF"
         env:
           DIST_REF: ${{ github.ref == 'refs/heads/main' && 'dist' || github.ref == 'refs/heads/hccs' && 'dist-hccs' || 'dist-one-tap-auto-select' }}
+
+  # Deploy this repo's broker (`broker/wrangler.toml`) once its tests pass, on
+  # pushes to the branch the repo variable `BROKER_DEPLOY_BRANCH` names (unset:
+  # never), so the file stays the same on every peer and each org opts in. The
+  # repo secret `CLOUDFLARE_ADMIN_TOKEN` is a token for wrangler.toml's
+  # `account_id`, as in a deployment's `.envrc` (`broker/scripts/oa-wrangler.sh`).
+  # Migrations first: they only add, so the running Worker ignores them and the
+  # new one finds them. The provider SQL is safe to re-run (`IF NOT EXISTS`).
+  deploy-broker:
+    needs: test
+    if: github.event_name == 'push' && github.ref_name == vars.BROKER_DEPLOY_BRANCH
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-broker
+      cancel-in-progress: false
+    env:
+      CLOUDFLARE_ADMIN_TOKEN: ${{ secrets.CLOUDFLARE_ADMIN_TOKEN }}
+    defaults:
+      run:
+        working-directory: broker
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install pnpm
+        run: npm install -g pnpm@10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        working-directory: .
+      - run: pnpm db:remote
+      - run: pnpm run deploy
