@@ -52,6 +52,13 @@ export interface GateOptions {
     policy?: EmailPolicy;
     /** Always allowed, always `*`. Checked ahead of `policy`. */
     adminEmails?: readonly string[];
+    /**
+     * The scope that makes a signed-in address an admin: `Auth.admin`, and `admin` in `/whoami`. Default `admin`;
+     * `adminEmails` hold `*`, which satisfies it. `authRoutes` requires the same scope for its admin routes unless
+     * given its own. A share link's `admin` is always false, even for a link minted with this scope (which those
+     * routes do accept).
+     */
+    adminScope?: string;
     cookieName?: string;
     sessionTtlS?: number;
     audit?: AuditSink;
@@ -425,6 +432,7 @@ export declare function createGate(opts: GateOptions): {
     /** The bytes behind an `asset://` avatar, for serving; null without an asset store. */
     getAsset: (id: string) => Promise<import("./assets.js").StoredAsset | null>;
     isAdmin: (email: string) => boolean;
+    adminScope: string;
     cookieName: string;
     /**
      * The HMAC key, for adapters that need to sign something alongside a

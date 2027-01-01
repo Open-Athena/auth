@@ -160,7 +160,7 @@ A browser takes a `__Host-` cookie only from the host itself (`Secure`, `Path=/`
 
 Base names stay the interface: pass `cookieName: 'hccs_funds'`, `clearedOnSignIn(req, 'hccs_funds', …)`, `nonceCookieName` and so on as before. `sessionCookie`, `clearCookie` and `readCookie` resolve them per request (`cookieWireName`), and give a `__Host-` cookie `Path=/`. A name already `__Host-` or `__Secure-` is used as is. `hostPrefix: false` (on all three) takes a name exactly, for a cookie of the app's own.
 
-**Upgrading signs everyone out once.** Over https a session is read only under `__Host-<name>`: falling back to the bare name would accept exactly the cookie a sibling could plant. The gate's next sign-in, redemption or sign-out also expires a leftover bare session (or retained handle) cookie, host-only, so it doesn't ride every request until its `Max-Age`. A sign-in in flight across the upgrade (its nonce or binder set under the old name) fails once and starts over.
+**Upgrading signs everyone out once** if the app's session cookie had a bare name over https. Over https a session is read only under `__Host-<name>`: falling back to the bare name would accept exactly the cookie a sibling could plant. An app that already passed a `__Host-` name (the broker's `__Host-oa_login`) keeps its sessions. The gate's next sign-in, redemption or sign-out also expires a leftover bare session (or retained handle) cookie, host-only, so it doesn't ride every request until its `Max-Age`. A sign-in in flight across the upgrade (its nonce or binder set under the old name) fails once and starts over.
 
 ## Vue
 
@@ -397,6 +397,8 @@ if (!auth || !hasScope(auth, 'internal')) return new Response('nope', { status: 
 ```
 
 `authenticate` accepts a session cookie, `Authorization: Bearer <token>`, or `?key=<token>` — the latter two let curl and scripts skip the cookie exchange.
+
+**Admins.** `adminEmails` are always let in with `*`. A signed-in address is an admin (`auth.admin`, `admin` in `/whoami`, `when: 'admin'` in `<UserMenu>`) if it's listed there, or if `policy` grants it the admin scope (`admin` by default; `adminScope` renames it) or `*`. `authRoutes`' admin routes require the same scope, so the flag and the routes agree. A share link's `admin` is always false. `gate.isAdmin(email)` checks only the list.
 
 **Share links.** Mint one, hand out the raw token exactly once (only its hash is stored), and let the browser trade it for a session:
 

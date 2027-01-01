@@ -85,7 +85,7 @@ function grantAuth(grant) {
     return { kind: 'grant', grant, admin: false, scopes: grant.scopes };
 }
 export function createGate(opts) {
-    const { store, secret, keepTokens = false, linkPreview, previewBots = PREVIEW_BOTS, staffKeepSession = true, keyParam = 'key', adminEmails = [], cookieName = DEFAULT_COOKIE_NAME, sessionTtlS = DEFAULT_SESSION_TTL_S, audit = nullAudit, touchIntervalS = 60, logViews = false, filterBots = true, profiles, assets, allowGrantSelfEdit = false, profileMinEditIntervalS = 0, avatarMaxBytes = 256 * 1024, avatarFetchTimeoutMs = 5000, fetch: fetchImpl = globalThis.fetch, emailSignIns, } = opts;
+    const { store, secret, keepTokens = false, linkPreview, previewBots = PREVIEW_BOTS, staffKeepSession = true, keyParam = 'key', adminEmails = [], adminScope = 'admin', cookieName = DEFAULT_COOKIE_NAME, sessionTtlS = DEFAULT_SESSION_TTL_S, audit = nullAudit, touchIntervalS = 60, logViews = false, filterBots = true, profiles, assets, allowGrantSelfEdit = false, profileMinEditIntervalS = 0, avatarMaxBytes = 256 * 1024, avatarFetchTimeoutMs = 5000, fetch: fetchImpl = globalThis.fetch, emailSignIns, } = opts;
     const tokenSecret = opts.tokenSecret ?? secret;
     const keyParams = typeof keyParam === 'string' ? [keyParam] : keyParam;
     if (!keyParams.length || keyParams.some(p => !p))
@@ -102,7 +102,10 @@ export function createGate(opts) {
     const policy = opts.policy
         ? firstMatch(adminPolicy(adminEmails), opts.policy)
         : adminPolicy(adminEmails);
+    /** Listed in `adminEmails`. */
     const isAdmin = (email) => adminEmails.some(a => a.toLowerCase() === email.toLowerCase());
+    /** `Auth.admin` for a signed-in address: listed, or granted `adminScope` (or `*`) by `policy`. */
+    const ssoAdmin = (email, scopes) => isAdmin(email) || scopes.includes(ALL_SCOPES) || scopes.includes(adminScope);
     /**
      * The self-set identity to attach to an SSO principal, or null. Read on every
      * authenticate, same cadence as the grant re-join, so a name/face change is
@@ -277,7 +280,7 @@ export function createGate(opts) {
                 return { auth: null, reason: 'delisted' };
             }
             return {
-                auth: { kind: 'sso', email: parsed.value, admin: isAdmin(parsed.value), scopes, subject: await subjectFor(parsed.value) },
+                auth: { kind: 'sso', email: parsed.value, admin: ssoAdmin(parsed.value, scopes), scopes, subject: await subjectFor(parsed.value) },
                 reason: null,
             };
         }
@@ -485,7 +488,7 @@ export function createGate(opts) {
         // `reason`: how, and which sign-in (the id `revokeSignIn` takes).
         const how = proof ? { reason: `${proof.kind}:${proof.pendingId}` } : {};
         await logWithRequest(req, { event: 'signin', sessionSub: emailSub(email), ...how }, nowS, cookies);
-        const auth = { kind: 'sso', email, admin: isAdmin(email), scopes, subject: await subjectFor(email) };
+        const auth = { kind: 'sso', email, admin: ssoAdmin(email, scopes), scopes, subject: await subjectFor(email) };
         return { auth, cookie: cookies[0], cookies };
     }
     async function signOut(req, auth = null, nowMs = Date.now()) {
@@ -1242,6 +1245,7 @@ export function createGate(opts) {
         /** The bytes behind an `asset://` avatar, for serving; null without an asset store. */
         getAsset: (id) => (assets ? assets.get(id) : Promise.resolve(null)),
         isAdmin,
+        adminScope,
         cookieName,
         /**
          * The HMAC key, for adapters that need to sign something alongside a
