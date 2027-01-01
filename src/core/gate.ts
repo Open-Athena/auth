@@ -107,6 +107,13 @@ export interface GateOptions {
   policy?: EmailPolicy
   /** Always allowed, always `*`. Checked ahead of `policy`. */
   adminEmails?: readonly string[]
+  /**
+   * The scope that makes a signed-in address an admin: `Auth.admin`, and `admin` in `/whoami`. Default `admin`;
+   * `adminEmails` hold `*`, which satisfies it. `authRoutes` requires the same scope for its admin routes unless
+   * given its own. A share link's `admin` is always false, even for a link minted with this scope (which those
+   * routes do accept).
+   */
+  adminScope?: string
   cookieName?: string
   sessionTtlS?: number
   audit?: AuditSink
@@ -391,6 +398,7 @@ export function createGate(opts: GateOptions) {
     staffKeepSession = true,
     keyParam = 'key',
     adminEmails = [],
+    adminScope = 'admin',
     cookieName = DEFAULT_COOKIE_NAME,
     sessionTtlS = DEFAULT_SESSION_TTL_S,
     audit = nullAudit,
@@ -420,7 +428,11 @@ export function createGate(opts: GateOptions) {
   const policy: EmailPolicy = opts.policy
     ? firstMatch(adminPolicy(adminEmails), opts.policy)
     : adminPolicy(adminEmails)
+  /** Listed in `adminEmails`. */
   const isAdmin = (email: string): boolean => adminEmails.some(a => a.toLowerCase() === email.toLowerCase())
+  /** `Auth.admin` for a signed-in address: listed, or granted `adminScope` (or `*`) by `policy`. */
+  const ssoAdmin = (email: string, scopes: readonly string[]): boolean =>
+    isAdmin(email) || scopes.includes(ALL_SCOPES) || scopes.includes(adminScope)
 
   /**
    * The self-set identity to attach to an SSO principal, or null. Read on every
@@ -601,7 +613,7 @@ export function createGate(opts: GateOptions) {
         return { auth: null, reason: 'delisted' }
       }
       return {
-        auth: { kind: 'sso', email: parsed.value, admin: isAdmin(parsed.value), scopes, subject: await subjectFor(parsed.value) },
+        auth: { kind: 'sso', email: parsed.value, admin: ssoAdmin(parsed.value, scopes), scopes, subject: await subjectFor(parsed.value) },
         reason: null,
       }
     }
@@ -817,7 +829,7 @@ export function createGate(opts: GateOptions) {
     // `reason`: how, and which sign-in (the id `revokeSignIn` takes).
     const how = proof ? { reason: `${proof.kind}:${proof.pendingId}` } : {}
     await logWithRequest(req, { event: 'signin', sessionSub: emailSub(email), ...how }, nowS, cookies)
-    const auth: Auth = { kind: 'sso', email, admin: isAdmin(email), scopes, subject: await subjectFor(email) }
+    const auth: Auth = { kind: 'sso', email, admin: ssoAdmin(email, scopes), scopes, subject: await subjectFor(email) }
     return { auth, cookie: cookies[0]!, cookies }
   }
 
@@ -1606,6 +1618,7 @@ export function createGate(opts: GateOptions) {
     /** The bytes behind an `asset://` avatar, for serving; null without an asset store. */
     getAsset: (id: string) => (assets ? assets.get(id) : Promise.resolve(null)),
     isAdmin,
+    adminScope,
     cookieName,
     /**
      * The HMAC key, for adapters that need to sign something alongside a

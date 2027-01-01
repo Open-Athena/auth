@@ -23,7 +23,7 @@ import { RetainedLoginError, selectionConflict } from './retained.js'
 export interface RouteOptions {
   /** Default `/api/auth`. */
   basePath?: string
-  /** Scope required for the admin routes. Default `admin` (the wildcard `*` satisfies it). */
+  /** Scope required for the admin routes. Default: the gate's `adminScope` (`admin`; the wildcard `*` satisfies it). */
   adminScope?: string
   /**
    * Scope required to see and decide access requests. Defaults to `adminScope`.
@@ -177,7 +177,7 @@ export function authRoutes(gate: Gate, opts: RouteOptions = {}) {
   ) => json(data, 200, headers)
   const {
     basePath = '/api/auth',
-    adminScope = 'admin',
+    adminScope = gate.adminScope,
     audit,
     allowlist,
     sync,

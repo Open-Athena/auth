@@ -11,6 +11,7 @@ export const DEFAULT_WHOAMI_ENDPOINT = '/api/auth/whoami'
 export interface SsoWhoami {
   kind: 'sso'
   email: string
+  /** Listed in `adminEmails`, or holds the gate's `adminScope` (default `admin`, or `*`): what the admin routes require. */
   admin: boolean
   scopes: string[]
   /** The principal's self-set profile, or null (initials). Carried so `<Avatar>`/`displayName` render staff faces without a render-side change. */
